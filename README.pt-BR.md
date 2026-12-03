@@ -79,10 +79,11 @@ node dist/cli.js extrato.ofx --format json
 # CSV pronto para Excel em pt-BR
 node dist/cli.js extrato.ofx --format csv --locale pt-BR --delimiter ';' --bom --out extrato.csv
 
-# Falha em qualquer entrada malformada; fuso padrão customizado
+# Falha em problemas que podem deixar a saída errada (--strict=all: em qualquer problema);
+# fuso padrão customizado
 node dist/cli.js a.ofx b.ofx --strict --tz +02:00
 
-# Combina exportações mensais sem pagar duas vezes o mesmo FITID
+# Combina exportações mensais sem contar duas vezes a mesma transação
 node dist/cli.js jan.ofx fev.ofx --merge --out consolidado.json
 ```
 
@@ -233,7 +234,7 @@ Observações:
   colapsados, é exatamente `saldo anterior`, `saldo do dia` ou `saldo`. Essas linhas vão para
   `statement.balanceLines` (`{ date, amount, label }[]`), com um aviso `balance-line-moved` cada,
   e nunca inflam os créditos. Uma linha com FITID, ou com "saldo" dentro de um texto maior
-  (`PIX SALDO DEVEDOR FULANO`), continua transação. `keepBalanceLines: true` (CLI
+  (`PIX SALDO DEVEDOR ANA MODELO`), continua transação. `keepBalanceLines: true` (CLI
   `--keep-balance-lines`) mantém tudo como transação.
 - `verifyBalance: true` compara a soma das transações com `LEDGERBAL` e gera o aviso
   `balance-mismatch`. Ative apenas em exportações que listam todas as movimentações desde a
@@ -248,6 +249,8 @@ total, incomeType }`. `units` e `unitPrice` são as strings decimais exatas do a
     é `Money`.
   - `availableBalance` é o `INVBAL/AVAILCASH`.
   - Listas de títulos (`SECLISTMSGSRSV1`) e posições (`INVPOSLIST`) não são mapeadas.
+  - O `toJson` inclui `trades`; o `toCsv` escreve uma linha por transação, ou seja, só as
+    movimentações em dinheiro. A CLI não mapeia extratos de investimento.
 
 ### Auxiliares de exportação
 

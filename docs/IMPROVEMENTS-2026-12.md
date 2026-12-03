@@ -35,10 +35,12 @@ None was copied from ofx-br output.
 
 1. **P1-6 is PARTIAL.**
    - `test/fixtures/real/` holds 8 fixtures (BB, Bradesco, Itaú, Caixa, Inter, Nubank account,
-     Nubank card, Santander). Each has a hand-written expected projection with a `notes` key, and all
-     8 matched the hand-written expectations. The one correction was in the expectation, not the
-     parser: date-only values are emitted as `YYYY-MM-DD` with no offset, as `src/datetime.ts`
-     documents.
+     Nubank card, Santander). Each has a hand-written expected projection with a `notes` key.
+   - On the first run, 6 of the 8 matched. The `caixa-savings` and `inter-checking` expectations
+     were then edited. They had written date-only values with a `T00:00:00-03:00` offset, but the
+     parser emits `YYYY-MM-DD` with no offset, as `src/datetime.ts` documents. That is a mistake in
+     the expectation, not a parser defect.
+   - After the edit, all 8 match.
    - **Deviation from the plan:** `PROVENANCE.md` gives no source URLs or repository names, and
      the fixtures were not diffed byte-by-byte against the originals. They were built from the
      plan's structural descriptions only. So the fixtures are only as faithful as those
@@ -61,7 +63,8 @@ None was copied from ofx-br output.
    - **Deviations, by maintainer rule:**
      - The package is not published, and the README still installs from git or source, not from
        npm. A `prepare` script makes `npm install github:hadagalberto/ofx-br` build `dist/`; this
-       was verified with a local `git+file://` install.
+       was verified with a literal `npm install github:hadagalberto/ofx-br` into an empty
+       project.
      - `.github/workflows/release.yml` is not tag-triggered. It runs only from a manual
        `workflow_dispatch`, defaults to a dry run, and would need an `NPM_TOKEN` secret that is not
        configured.
@@ -70,12 +73,17 @@ None was copied from ofx-br output.
      an `unsupported-message-set`, as P1-5 requires.
    - Securities lists (`SECLISTMSGSRSV1`) and positions (`INVPOSLIST`) are not mapped.
    - The CLI has no flag for investments yet.
+   - `toJson` includes `trades`, but `toCsv` writes only the cash movements (one row per
+     transaction). Both are tested in `test/investment.test.ts`.
    - `toOfx` writes bank and card statements only. It writes `OTHER` for a missing `TRNTYPE` and
      `CHECKING` for a missing `ACCTTYPE`, because OFX requires both.
 5. **P3-12.**
    - With a single coverage run in CI, the performance tests apply their relaxed
      coverage bound there. The strict 2-second bound is now enforced only by local `npm test`
      runs; the test comments say so.
+   - Adding `.github/dependabot.yml` made Dependabot open three GitHub Actions update PRs right
+     away: `actions/checkout` 7, `actions/setup-node` 6 and `actions/setup-python` 7. They were
+     left for the maintainer and are not merged.
    - The `cross-spawn` advisory was cleared by a lockfile update (7.0.6 → 7.1.2 within eslint's
      `^7.0.6` range). No `overrides` entry was needed.
 6. **Also done.**

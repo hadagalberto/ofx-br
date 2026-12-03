@@ -6,7 +6,7 @@
  * -351200 cents (100 units × 35.12), and so on.
  */
 import { describe, expect, it } from 'vitest';
-import { OfxParseError, parse } from '../src/index.js';
+import { OfxParseError, parse, toCsv, toJson } from '../src/index.js';
 
 const HEADER = 'OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\n\n';
 
@@ -114,5 +114,19 @@ describe('P2-11: investment statements', () => {
     expect(doc.statements).toEqual([]);
     expect(doc.warnings.map((w) => w.code)).toEqual(['unsupported-message-set']);
     expect(doc.warnings[0]?.message).toContain('includeInvestments');
+  });
+
+  it('serializes trades to JSON and the cash movements to CSV', () => {
+    const doc = parse(investment(CASH + BUY), { includeInvestments: true });
+    const json = JSON.parse(toJson(doc)) as {
+      statements: { kind: string; trades: { total: { cents: string } }[] }[];
+    };
+    expect(json.statements[0]?.kind).toBe('investment');
+    // bigint cents become exact decimal strings, as for transactions.
+    expect(json.statements[0]?.trades[0]?.total.cents).toBe('-351200');
+    // CSV has one row per transaction: the header plus the 1000.00 cash row.
+    const rows = toCsv(doc).trimEnd().split('\r\n');
+    expect(rows).toHaveLength(2);
+    expect(rows[1]).toContain('1000.00');
   });
 });

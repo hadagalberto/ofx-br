@@ -431,7 +431,7 @@ const LEADING_NOISE = new Set([
   'via',
   'por',
   'pelo',
-  // Caixa writes the connector glued to a slash ("TRANSF.P/ FULANO").
+  // Caixa writes the connector glued to a slash ("TRANSF.P/ MARIA EXEMPLO").
   'p/',
   'para',
   'de',

@@ -7,7 +7,7 @@
   },
   "document": {
     "encoding": "utf-8",
-    "serverDate": "2026-01-05",
+    "serverDate": "2025-12-19",
     "statements": [
       {
         "kind": "bank",
@@ -20,12 +20,12 @@
           "accountType": "CHECKING"
         },
         "period": {
-          "start": "2025-12-29",
-          "end": "2026-01-05"
+          "start": "2025-12-15",
+          "end": "2025-12-19"
         },
         "ledgerBalance": {
           "cents": "67550",
-          "date": "2026-01-05"
+          "date": "2025-12-19"
         },
         "transactions": [
           {
@@ -34,7 +34,7 @@
             "type": "DEBIT",
             "direction": "debit",
             "cents": "-18740",
-            "postedAt": "2025-12-29",
+            "postedAt": "2025-12-15",
             "memo": "Pagamento efetuado: \"ENERGIA EXEMPLO\"",
             "category": "convenio"
           },
@@ -44,7 +44,7 @@
             "type": "DEBIT",
             "direction": "debit",
             "cents": "-9510",
-            "postedAt": "2025-12-30",
+            "postedAt": "2025-12-16",
             "memo": "Pagamento de Convenio: \"AGUA EXEMPLO\"",
             "category": "convenio"
           },
@@ -54,7 +54,7 @@
             "type": "CREDIT",
             "direction": "credit",
             "cents": "50000",
-            "postedAt": "2026-01-02",
+            "postedAt": "2025-12-18",
             "memo": "Deposito: \"98765\"",
             "category": "deposito"
           },
@@ -64,7 +64,7 @@
             "type": "DEBIT",
             "direction": "debit",
             "cents": "-4200",
-            "postedAt": "2026-01-05",
+            "postedAt": "2025-12-19",
             "memo": "Pix enviado: \"Ana Modelo\"",
             "category": "pix",
             "counterparty": {

@@ -78,10 +78,11 @@ node dist/cli.js extrato.ofx --format json
 # One CSV per account, ready for a pt-BR Excel spreadsheet
 node dist/cli.js extrato.ofx --format csv --locale pt-BR --delimiter ';' --bom --out extrato.csv
 
-# Fail on any malformed input; apply a custom default timezone
+# Fail on problems that can make the output wrong (--strict=all: on any problem);
+# apply a custom default timezone
 node dist/cli.js a.ofx b.ofx --strict --tz +02:00
 
-# Combine monthly exports without paying the same FITID twice
+# Combine monthly exports without counting the same transaction twice
 node dist/cli.js jan.ofx fev.ofx --merge --out consolidate.json
 ```
 
@@ -230,7 +231,7 @@ Notes:
   is exactly `saldo anterior`, `saldo do dia` or `saldo`. Such rows are moved to
   `statement.balanceLines` (`{ date, amount, label }[]`) with one `balance-line-moved` warning
   each, so they never inflate credits. A row with a FITID, or with "saldo" inside a longer text
-  (`PIX SALDO DEVEDOR FULANO`), stays a transaction. `keepBalanceLines: true` (CLI
+  (`PIX SALDO DEVEDOR ANA MODELO`), stays a transaction. `keepBalanceLines: true` (CLI
   `--keep-balance-lines`) keeps them as transactions.
 - `verifyBalance: true` compares each statement's transaction sum with `LEDGERBAL` and reports a
   `balance-mismatch` warning. Enable it only for exports that list every movement since the
@@ -245,6 +246,8 @@ total, incomeType }`. `units` and `unitPrice` are the exact decimal strings from
     `total` is `Money`.
   - `availableBalance` is `INVBAL/AVAILCASH`.
   - Securities lists (`SECLISTMSGSRSV1`) and positions (`INVPOSLIST`) are not mapped.
+  - `toJson` includes `trades`; `toCsv` writes one row per transaction, so only the cash
+    movements. The CLI does not map investment statements.
 
 ### Export helpers
 

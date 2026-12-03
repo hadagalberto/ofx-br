@@ -87,10 +87,10 @@ function statementWith(rows: readonly string[]): string {
 }
 
 describe('P1-3: what is not a balance line', () => {
-  it('keeps "PIX SALDO DEVEDOR FULANO" (saldo inside a longer text) as a transaction', () => {
+  it('keeps "PIX SALDO DEVEDOR ANA MODELO" (saldo inside a longer text) as a transaction', () => {
     const doc = parse(
       statementWith([
-        '<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260110<TRNAMT>-30.00<FITID></FITID><NAME>PIX SALDO DEVEDOR FULANO</STMTTRN>',
+        '<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260110<TRNAMT>-30.00<FITID></FITID><NAME>PIX SALDO DEVEDOR ANA MODELO</STMTTRN>',
       ]),
     );
     expect(doc.statements[0]?.transactions).toHaveLength(1);
