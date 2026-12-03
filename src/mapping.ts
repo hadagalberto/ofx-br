@@ -56,6 +56,7 @@ export type MappingWarningCode =
   | 'statement-status-error'
   | 'balance-mismatch'
   | 'balance-line-moved'
+  | 'unsupported-message-set'
   | 'warnings-truncated';
 
 /** Options for {@linkcode mapDocument}. */
@@ -786,6 +787,21 @@ function mapStatementResponse(
 
 // ------------------------------------------------------------------ entry point
 
+/** Response message sets this mapper understands. */
+const SUPPORTED_MESSAGE_SETS: readonly string[] = [
+  'SIGNONMSGSRSV1',
+  'BANKMSGSRSV1',
+  'CREDITCARDMSGSRSV1',
+];
+
+/** A response message-set aggregate (`…MSGSRSV1`/`…MSGSRSV2`) that is not supported. */
+function isUnsupportedMessageSet(name: string): boolean {
+  return (
+    (name.endsWith('MSGSRSV1') || name.endsWith('MSGSRSV2')) &&
+    !SUPPORTED_MESSAGE_SETS.includes(name)
+  );
+}
+
 /**
  * Maps a parsed element tree to the normalized model pieces handled here:
  * sign-on and statements with their balances and transactions. The document
@@ -828,6 +844,17 @@ export function mapDocument(root: SgmlElement, options: MappingOptions): Mapping
           sink,
           defaultOffsetMinutes,
         ),
+      );
+      continue;
+    }
+    if (isUnsupportedMessageSet(element.name)) {
+      // Never mapped, never descended into: a statement inside it would be
+      // mapped with the wrong semantics (improvement P1-5).
+      sink.add(
+        'unsupported-message-set',
+        `Message set <${element.name}> is not supported and was skipped; ofx-br maps ` +
+          `${SUPPORTED_MESSAGE_SETS.join(', ')}`,
+        element.offset,
       );
       continue;
     }

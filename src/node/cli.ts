@@ -31,6 +31,7 @@ export interface CliArgs {
   merge: boolean;
   dedupe: boolean;
   keepBalanceLines: boolean;
+  allowEmpty: boolean;
   quiet: boolean;
   locale: CsvLocale;
   delimiter: string;
@@ -42,7 +43,7 @@ export type CliArgsResult = { ok: true; value: CliArgs } | { ok: false; error: s
 
 export const CLI_USAGE =
   'usage: ofx-br <files...|-> [--format json|csv|ndjson] [--out file] [--strict] ' +
-  '[--tz -03:00] [--merge] [--dedupe] [--keep-balance-lines] [--quiet] [--locale pt-BR] ' +
+  '[--tz -03:00] [--merge] [--dedupe] [--keep-balance-lines] [--allow-empty] [--quiet] [--locale pt-BR] ' +
   '[--delimiter ;] [--bom] [--help]';
 
 export const CLI_HELP = `${CLI_USAGE}
@@ -64,6 +65,8 @@ Options:
   --keep-balance-lines
                  Keep bank balance lines ("Saldo Anterior", "Saldo do dia" rows
                  without a FITID) as transactions instead of moving them aside.
+  --allow-empty  Exit 0 even when a file yields no statement because its only
+                 message sets are unsupported (e.g. investment statements).
   --quiet        Do not print warnings to stderr.
   --locale LOC   CSV amount format: en (-1234.56, default) or pt-BR (-1.234,56).
   --delimiter C  CSV field separator (default ','); e.g. --delimiter ';'.
@@ -93,6 +96,7 @@ export function parseCliArgs(argv: readonly string[]): CliArgsResult {
     merge: false,
     dedupe: false,
     keepBalanceLines: false,
+    allowEmpty: false,
     quiet: false,
     locale: 'en',
     delimiter: ',',
@@ -132,6 +136,10 @@ export function parseCliArgs(argv: readonly string[]): CliArgsResult {
     }
     if (arg === '--keep-balance-lines') {
       args.keepBalanceLines = true;
+      continue;
+    }
+    if (arg === '--allow-empty') {
+      args.allowEmpty = true;
       continue;
     }
     if (arg === '--quiet') {
@@ -598,6 +606,25 @@ export function runCli(argv: readonly string[], io: CliIO): number {
 
   if (files.length === 0) {
     return failed ? 1 : 0;
+  }
+
+  // A file whose only content is an unsupported message set (investment
+  // statements, bill pay…) must not pass as an empty statement (P1-5).
+  if (!args.allowEmpty) {
+    for (const parsedFile of files) {
+      const document = parsedFile.document;
+      if (
+        document.statements.length === 0 &&
+        document.warnings.some((warning) => warning.code === 'unsupported-message-set')
+      ) {
+        io.stderr(
+          `ofx-br: ${parsedFile.file}: no supported statement found (only unsupported message ` +
+            `sets); use --allow-empty to accept it
+`,
+        );
+        failed = true;
+      }
+    }
   }
 
   const warningLog: WarningEntry[] = [];

@@ -135,6 +135,7 @@ describe('parseCliArgs', () => {
         merge: false,
         dedupe: false,
         keepBalanceLines: false, // flag added by improvement P1-3 (2026-12)
+        allowEmpty: false, // flag added by improvement P1-5 (2026-12)
         quiet: false,
         locale: 'en',
         delimiter: ',',
