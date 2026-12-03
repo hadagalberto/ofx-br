@@ -1175,6 +1175,74 @@ raw('33-empty.ofx', new Uint8Array(0));
   text('38-missing-optional-fields.ofx', MIN_HEADER() + body);
 }
 
+// 39 — Banco do Brasil 2026 layout (improvement P1-3): OFX 1.02 SGML header
+// with ENCODING:UTF-8 / CHARSET:NONE, indented and closed leaf tags,
+// `[-3:BRT]` dates, and "Saldo Anterior" / "Saldo do dia" balance lines listed
+// as CREDIT rows with an empty <FITID></FITID> and a blank MEMO.
+// Invented account and values; only the layout follows the bank's export.
+{
+  const at = (depth, line) => `${'  '.repeat(depth)}${line}`;
+  const row = (type, date, amount, fitid, name) =>
+    [
+      at(4, '<STMTTRN>'),
+      at(5, `<TRNTYPE>${type}</TRNTYPE>`),
+      at(5, `<DTPOSTED>${date}000000[-3:BRT]</DTPOSTED>`),
+      at(5, `<TRNAMT>${amount}</TRNAMT>`),
+      at(5, `<FITID>${fitid}</FITID>`),
+      at(5, `<NAME>${name}</NAME>`),
+      at(5, '<MEMO> </MEMO>'),
+      at(4, '</STMTTRN>'),
+    ].join(LF);
+  const header = ofx1Header(LF, ['ENCODING:UTF-8', 'CHARSET:NONE']);
+  const body = [
+    '<OFX>',
+    at(1, '<SIGNONMSGSRSV1>'),
+    at(2, '<SONRS>'),
+    at(3, '<STATUS>'),
+    at(4, '<CODE>0</CODE>'),
+    at(4, '<SEVERITY>INFO</SEVERITY>'),
+    at(3, '</STATUS>'),
+    at(3, '<DTSERVER>20260108120000[-3:BRT]</DTSERVER>'),
+    at(3, '<LANGUAGE>POR</LANGUAGE>'),
+    at(2, '</SONRS>'),
+    at(1, '</SIGNONMSGSRSV1>'),
+    at(1, '<BANKMSGSRSV1>'),
+    at(2, '<STMTTRNRS>'),
+    at(3, '<TRNUID>1</TRNUID>'),
+    at(3, '<STATUS>'),
+    at(4, '<CODE>0</CODE>'),
+    at(4, '<SEVERITY>INFO</SEVERITY>'),
+    at(3, '</STATUS>'),
+    at(3, '<STMTRS>'),
+    at(4, '<CURDEF>BRL</CURDEF>'),
+    at(4, '<BANKACCTFROM>'),
+    at(5, '<BANKID>001</BANKID>'),
+    at(5, '<BRANCHID>1234-5</BRANCHID>'),
+    at(5, '<ACCTID>12345-6</ACCTID>'),
+    at(5, '<ACCTTYPE>CHECKING</ACCTTYPE>'),
+    at(4, '</BANKACCTFROM>'),
+    at(4, '<BANKTRANLIST>'),
+    at(5, '<DTSTART>20260105000000[-3:BRT]</DTSTART>'),
+    at(5, '<DTEND>20260107000000[-3:BRT]</DTEND>'),
+    row('CREDIT', '20260105', '1000.00', '', 'Saldo Anterior'),
+    row('CREDIT', '20260106', '50.00', 'X1', 'Pix - Recebido'),
+    row('CREDIT', '20260106', '1050.00', '', 'Saldo do dia'),
+    row('DEBIT', '20260107', '-20.00', 'X2', 'Pagamento de Boleto'),
+    row('CREDIT', '20260107', '1030.00', '', 'Saldo do dia'),
+    at(4, '</BANKTRANLIST>'),
+    at(4, '<LEDGERBAL>'),
+    at(5, '<BALAMT>1030.00</BALAMT>'),
+    at(5, '<DTASOF>20260107000000[-3:BRT]</DTASOF>'),
+    at(4, '</LEDGERBAL>'),
+    at(3, '</STMTRS>'),
+    at(2, '</STMTTRNRS>'),
+    at(1, '</BANKMSGSRSV1>'),
+    '</OFX>',
+    '',
+  ].join(LF);
+  text('39-bb-balance-lines.ofx', header + body);
+}
+
 // ---------------------------------------------------------------- write out
 
 for (const [name, bytes] of files) {

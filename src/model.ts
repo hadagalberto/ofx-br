@@ -97,6 +97,21 @@ export interface Balance {
   date?: string;
 }
 
+/**
+ * A balance line some banks list inside `BANKTRANLIST` as if it were a
+ * transaction (Banco do Brasil: "Saldo Anterior", "Saldo do dia"). It carries
+ * the account balance, not a movement, so it is kept out of
+ * {@linkcode Statement.transactions} by default.
+ */
+export interface BalanceLine {
+  /** `DTPOSTED` as ISO 8601; `''` when missing or unparsable (warned). */
+  date: string;
+  /** The balance, exact cents. */
+  amount: Money;
+  /** The `NAME` (or `MEMO`) that identified the row, cleaned (`'Saldo do dia'`). */
+  label: string;
+}
+
 /** One bank or credit-card statement (`STMTTRNRS/STMTRS` or `CCSTMTTRNRS/CCSTMTRS`). */
 export interface Statement {
   /** `'bank'` from `BANKMSGSRSV1`, `'creditcard'` from `CREDITCARDMSGSRSV1`. */
@@ -113,6 +128,13 @@ export interface Statement {
   availableBalance?: Balance;
   /** Transactions in document order. */
   transactions: Transaction[];
+  /**
+   * Balance lines moved out of `transactions` (rows with no FITID whose
+   * `NAME`/`MEMO` is exactly "Saldo Anterior", "Saldo do dia" or "Saldo"),
+   * in document order. Present only when at least one was moved; set
+   * `keepBalanceLines: true` to keep them as transactions instead.
+   */
+  balanceLines?: BalanceLine[];
 }
 
 /** One `STMTTRN`, fully normalized. */

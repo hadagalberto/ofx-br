@@ -42,19 +42,20 @@ node dist/cli.js <files...> [--format json|csv|ndjson] [--out file] [--strict] [
   [--merge] [--dedupe] [--quiet] [--locale pt-BR] [--delimiter ';'] [--bom] [--help]
 ```
 
-| Flag            | Meaning                                                                                                                    |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `--format FMT`  | `json` (default): a JSON array of documents. `csv`: one row per transaction. `ndjson`: one compact JSON document per line. |
-| `--out FILE`    | Write to `FILE` instead of stdout.                                                                                         |
-| `--strict`      | Throw on the first problem instead of collecting warnings.                                                                 |
-| `--tz OFFSET`   | Offset used for dates that carry none (default `-03:00`, e.g. `--tz +02:00`).                                              |
-| `--merge`       | Combine all files into one document, one statement per account; implies `--dedupe`.                                        |
-| `--dedupe`      | Drop rows that an earlier file already lists (see "Output details"). Rows inside one file are never dropped.               |
-| `--quiet`       | Do not print warnings to stderr.                                                                                           |
-| `--locale LOC`  | CSV amount format: `en` → `-1234.56`; `pt-BR` → `-1.234,56`.                                                               |
-| `--delimiter C` | CSV field separator (default `,`); use `--delimiter ';'` for pt-BR spreadsheets.                                           |
-| `--bom`         | Prefix output with a UTF-8 BOM (Excel-friendly).                                                                           |
-| `--help`        | Print usage and exit.                                                                                                      |
+| Flag                   | Meaning                                                                                                                    |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `--format FMT`         | `json` (default): a JSON array of documents. `csv`: one row per transaction. `ndjson`: one compact JSON document per line. |
+| `--out FILE`           | Write to `FILE` instead of stdout.                                                                                         |
+| `--strict`             | Throw on the first problem instead of collecting warnings.                                                                 |
+| `--tz OFFSET`          | Offset used for dates that carry none (default `-03:00`, e.g. `--tz +02:00`).                                              |
+| `--merge`              | Combine all files into one document, one statement per account; implies `--dedupe`.                                        |
+| `--dedupe`             | Drop rows that an earlier file already lists (see "Output details"). Rows inside one file are never dropped.               |
+| `--keep-balance-lines` | Keep bank balance lines ("Saldo Anterior", "Saldo do dia") as transactions instead of moving them aside.                   |
+| `--quiet`              | Do not print warnings to stderr.                                                                                           |
+| `--locale LOC`         | CSV amount format: `en` → `-1234.56`; `pt-BR` → `-1.234,56`.                                                               |
+| `--delimiter C`        | CSV field separator (default `,`); use `--delimiter ';'` for pt-BR spreadsheets.                                           |
+| `--bom`                | Prefix output with a UTF-8 BOM (Excel-friendly).                                                                           |
+| `--help`               | Print usage and exit.                                                                                                      |
 
 Flags may appear before or after file names; `--` ends option parsing. All value flags also accept
 `--flag=value`.
@@ -133,10 +134,11 @@ parseSgml(text: string, opts?: {
 
 parse(text: string, opts?: {
   strict?: boolean; tz?: string; encoding?: string; verifyBalance?: boolean;
+  keepBalanceLines?: boolean;
 }): OfxDocument
 
 parseBuffer(bytes: Uint8Array, opts?: {
-  strict?: boolean; tz?: string; verifyBalance?: boolean;
+  strict?: boolean; tz?: string; verifyBalance?: boolean; keepBalanceLines?: boolean;
 }): OfxDocument
 ```
 
@@ -178,6 +180,14 @@ Notes:
 - `tz` applies to datetimes without an explicit `[offset]` suffix; default `-03:00` (BRT).
 - Duplicate FITIDs within one statement keep both rows as `fitid`, `fitid#2`, … (warned); a missing
   FITID gets a deterministic `hash-<16 hex>` id.
+- Balance lines: some banks (Banco do Brasil since 2026) list "Saldo Anterior" / "Saldo do dia"
+  rows inside `BANKTRANLIST` as CREDIT transactions. A row is a balance line only when its FITID is
+  missing or empty **and** its NAME or MEMO, after accent/case folding and whitespace collapsing,
+  is exactly `saldo anterior`, `saldo do dia` or `saldo`. Such rows are moved to
+  `statement.balanceLines` (`{ date, amount, label }[]`) with one `balance-line-moved` warning
+  each, so they never inflate credits. A row with a FITID, or with "saldo" inside a longer text
+  (`PIX SALDO DEVEDOR FULANO`), stays a transaction. `keepBalanceLines: true` (CLI
+  `--keep-balance-lines`) keeps them as transactions.
 - `verifyBalance: true` compares each statement's transaction sum with `LEDGERBAL` and reports a
   `balance-mismatch` warning. Enable it only for exports that list every movement since the
   account opening.

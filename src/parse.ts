@@ -40,6 +40,13 @@ export interface ParseOptions {
    * account opening. Default: off.
    */
   verifyBalance?: boolean;
+  /**
+   * Keep bank balance lines ("Saldo Anterior", "Saldo do dia" rows without a
+   * FITID, as Banco do Brasil exports them) in `statement.transactions`.
+   * Default `false`: they are moved to `statement.balanceLines`, each with a
+   * `balance-line-moved` warning.
+   */
+  keepBalanceLines?: boolean;
 }
 
 /** The default BRT offset applied to datetimes without a timezone suffix. */
@@ -89,6 +96,7 @@ export function parse(text: string, options: ParseOptions = {}): OfxDocument {
     defaultOffsetMinutes: offset.minutes,
     strict: options.strict,
     verifyBalance: options.verifyBalance,
+    keepBalanceLines: options.keepBalanceLines,
   });
 
   return {
@@ -116,6 +124,7 @@ export function parseBuffer(
     tz: options.tz,
     encoding: decoded.encoding,
     verifyBalance: options.verifyBalance,
+    keepBalanceLines: options.keepBalanceLines,
   });
   document.warnings = [...decoded.warnings, ...document.warnings];
   return document;

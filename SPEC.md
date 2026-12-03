@@ -43,6 +43,7 @@ interface Statement {
   period: { start?: string; end?: string }; // ISO 8601 with offset
   ledgerBalance?: { amount: Money; date?: string }; availableBalance?: { amount: Money; date?: string };
   transactions: Transaction[];
+  balanceLines?: { date: string; amount: Money; label: string }[]; // FITID-less "Saldo Anterior"/"Saldo do dia" rows, moved out of transactions unless keepBalanceLines
 }
 interface Transaction {
   id: string /* FITID, or deterministic hash when missing/duplicated */; fitid?: string;
@@ -65,6 +66,7 @@ type Money = { cents: bigint; currency: string; }  // never floats; also expose 
   Extract counterparty name and CPF/CNPJ (masked `***.123.456-**` also recognised) from common memo patterns ("Pix enviado - FULANO", "TRANSF ... CPF ...").
 - **Credit card**: amounts sign convention normalized (purchases = debit), installments "PARC 02/10" detected → `installment: { current, total }`.
 - **Dedup**: duplicate FITIDs within a statement (some banks reuse) → keep both, make ids unique deterministically (`fitid#2`), warn.
+- **Balance lines**: a `STMTTRN` with a missing/empty FITID whose NAME or MEMO folds to exactly `saldo anterior`, `saldo do dia` or `saldo` (Banco do Brasil exports) is a balance, not a movement: moved to `statement.balanceLines` with a `balance-line-moved` warning; `keepBalanceLines: true` / `--keep-balance-lines` keeps it as a transaction.
 - **Balance check**: optional `verifyBalance` computes running sum vs LEDGERBAL and reports mismatch as a warning.
 
 ## CLI (`ofx-br`)

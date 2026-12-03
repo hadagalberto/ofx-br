@@ -30,6 +30,7 @@ export interface CliArgs {
   tz?: string;
   merge: boolean;
   dedupe: boolean;
+  keepBalanceLines: boolean;
   quiet: boolean;
   locale: CsvLocale;
   delimiter: string;
@@ -41,8 +42,8 @@ export type CliArgsResult = { ok: true; value: CliArgs } | { ok: false; error: s
 
 export const CLI_USAGE =
   'usage: ofx-br <files...|-> [--format json|csv|ndjson] [--out file] [--strict] ' +
-  '[--tz -03:00] [--merge] [--dedupe] [--quiet] [--locale pt-BR] [--delimiter ;] ' +
-  '[--bom] [--help]';
+  '[--tz -03:00] [--merge] [--dedupe] [--keep-balance-lines] [--quiet] [--locale pt-BR] ' +
+  '[--delimiter ;] [--bom] [--help]';
 
 export const CLI_HELP = `${CLI_USAGE}
 
@@ -60,6 +61,9 @@ Options:
                  date; account + date + amount + description without a FITID).
                  Rows inside one file are never dropped; repeats get a
                  possible-duplicate warning.
+  --keep-balance-lines
+                 Keep bank balance lines ("Saldo Anterior", "Saldo do dia" rows
+                 without a FITID) as transactions instead of moving them aside.
   --quiet        Do not print warnings to stderr.
   --locale LOC   CSV amount format: en (-1234.56, default) or pt-BR (-1.234,56).
   --delimiter C  CSV field separator (default ','); e.g. --delimiter ';'.
@@ -88,6 +92,7 @@ export function parseCliArgs(argv: readonly string[]): CliArgsResult {
     strict: false,
     merge: false,
     dedupe: false,
+    keepBalanceLines: false,
     quiet: false,
     locale: 'en',
     delimiter: ',',
@@ -123,6 +128,10 @@ export function parseCliArgs(argv: readonly string[]): CliArgsResult {
     }
     if (arg === '--dedupe') {
       args.dedupe = true;
+      continue;
+    }
+    if (arg === '--keep-balance-lines') {
+      args.keepBalanceLines = true;
       continue;
     }
     if (arg === '--quiet') {
@@ -568,7 +577,14 @@ export function runCli(argv: readonly string[], io: CliIO): number {
       continue;
     }
     try {
-      files.push({ file, document: parseBuffer(bytes, { strict: args.strict, tz: args.tz }) });
+      files.push({
+        file,
+        document: parseBuffer(bytes, {
+          strict: args.strict,
+          tz: args.tz,
+          keepBalanceLines: args.keepBalanceLines,
+        }),
+      });
     } catch (error) {
       const where =
         error instanceof OfxParseError && error.line !== undefined && error.column !== undefined

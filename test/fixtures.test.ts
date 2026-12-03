@@ -75,6 +75,12 @@ function canonical(document: OfxDocument): unknown {
               amount: moneyView(statement.availableBalance.amount),
               date: statement.availableBalance.date,
             },
+      // Added by improvement P1-3 (2026-12); undefined for fixtures without balance lines.
+      balanceLines: statement.balanceLines?.map((line) => ({
+        date: line.date,
+        amount: moneyView(line.amount),
+        label: line.label,
+      })),
       transactions: statement.transactions.map((transaction) => ({
         id: transaction.id,
         fitid: transaction.fitid,

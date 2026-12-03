@@ -25,6 +25,7 @@ import type { AmountWarning } from './money.js';
 import type {
   Account,
   Balance,
+  BalanceLine,
   SignOn,
   Statement,
   StatementKind,
@@ -54,6 +55,7 @@ export type MappingWarningCode =
   | 'statement-error'
   | 'statement-status-error'
   | 'balance-mismatch'
+  | 'balance-line-moved'
   | 'warnings-truncated';
 
 /** Options for {@linkcode mapDocument}. */
@@ -72,6 +74,12 @@ export interface MappingOptions {
    * full-history credit-card exports. Default: off.
    */
   verifyBalance?: boolean;
+  /**
+   * Keep balance lines ("Saldo Anterior", "Saldo do dia" rows without a
+   * FITID) as ordinary transactions instead of moving them to
+   * `statement.balanceLines`. Default: `false`.
+   */
+  keepBalanceLines?: boolean;
 }
 
 /** Result of {@linkcode mapDocument}. */
@@ -404,6 +412,75 @@ function mapBalance(
 interface StatementContext {
   readonly kind: StatementKind;
   readonly verifyBalance: boolean;
+  readonly keepBalanceLines: boolean;
+}
+
+/** Labels (folded) that mark a FITID-less row as a balance line. */
+const BALANCE_LINE_LABELS: ReadonlySet<string> = new Set([
+  'saldo anterior',
+  'saldo do dia',
+  'saldo',
+]);
+
+/** Accent- and case-folds a label and collapses whitespace runs. */
+function foldLabel(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Maps a `STMTTRN` that is really a balance line (improvement P1-3): both its
+ * FITID is missing/empty and its NAME or MEMO folds to exactly
+ * `saldo anterior`, `saldo do dia` or `saldo`. Returns `undefined` for every
+ * other row, and for a balance line whose amount is unparsable (the caller
+ * then maps it as a transaction, which reports the bad amount).
+ */
+function mapBalanceLine(
+  stmttrn: SgmlElement,
+  currency: string,
+  sink: WarningSink,
+  defaultOffsetMinutes: number,
+): BalanceLine | undefined {
+  const fitid = childText(stmttrn, 'FITID');
+  if (fitid !== undefined && fitid !== '') {
+    return undefined;
+  }
+  let label: string | undefined;
+  for (const leaf of ['NAME', 'MEMO']) {
+    const value = cleanText(childText(stmttrn, leaf));
+    if (value !== undefined && BALANCE_LINE_LABELS.has(foldLabel(value))) {
+      label = value;
+      break;
+    }
+  }
+  if (label === undefined) {
+    return undefined;
+  }
+  const amountElement = firstChild(stmttrn, 'TRNAMT');
+  const rawAmount = amountElement?.text;
+  const cents =
+    rawAmount !== undefined
+      ? parseAmountToCents(rawAmount, amountWarnings(sink, amountElement?.offset ?? stmttrn.offset))
+      : undefined;
+  if (cents === undefined) {
+    return undefined;
+  }
+  const postedElement = firstChild(stmttrn, 'DTPOSTED');
+  const date =
+    postedElement?.text !== undefined
+      ? (mapDate(postedElement.text, postedElement, sink, defaultOffsetMinutes).iso ?? '')
+      : '';
+  sink.add(
+    'balance-line-moved',
+    `Row ${JSON.stringify(label)} has no FITID and is a balance line, not a movement; it was ` +
+      'moved to statement.balanceLines (use keepBalanceLines to keep it as a transaction)',
+    stmttrn.offset,
+  );
+  return { date, amount: { cents, currency }, label };
 }
 
 /** Maps one `STMTTRN` into a normalized transaction, or `undefined` (warned) when the amount is unparsable. */
@@ -615,9 +692,17 @@ function mapStatement(
   );
 
   const transactions: Transaction[] = [];
+  const balanceLines: BalanceLine[] = [];
   if (tranList !== undefined) {
     const seenIds = new Set<string>();
     for (const stmttrn of childrenNamed(tranList, 'STMTTRN')) {
+      if (!context.keepBalanceLines) {
+        const balanceLine = mapBalanceLine(stmttrn, currency, sink, defaultOffsetMinutes);
+        if (balanceLine !== undefined) {
+          balanceLines.push(balanceLine);
+          continue;
+        }
+      }
       const transaction = mapTransaction(
         stmttrn,
         currency,
@@ -659,6 +744,9 @@ function mapStatement(
   }
   if (availableBalance !== undefined) {
     statement.availableBalance = availableBalance;
+  }
+  if (balanceLines.length > 0) {
+    statement.balanceLines = balanceLines;
   }
   return statement;
 }
@@ -707,6 +795,7 @@ export function mapDocument(root: SgmlElement, options: MappingOptions): Mapping
   const sink = new WarningSink(options.text, options.strict ?? false);
   const defaultOffsetMinutes = options.defaultOffsetMinutes ?? -3 * 60;
   const verifyBalance = options.verifyBalance ?? false;
+  const keepBalanceLines = options.keepBalanceLines ?? false;
 
   let signOn: SignOn | undefined;
   const statements: Statement[] = [];
@@ -735,7 +824,7 @@ export function mapDocument(root: SgmlElement, options: MappingOptions): Mapping
       statements.push(
         ...mapStatementResponse(
           element,
-          { kind: 'bank', verifyBalance },
+          { kind: 'bank', verifyBalance, keepBalanceLines },
           sink,
           defaultOffsetMinutes,
         ),
@@ -746,7 +835,7 @@ export function mapDocument(root: SgmlElement, options: MappingOptions): Mapping
       statements.push(
         ...mapStatementResponse(
           element,
-          { kind: 'creditcard', verifyBalance },
+          { kind: 'creditcard', verifyBalance, keepBalanceLines },
           sink,
           defaultOffsetMinutes,
         ),

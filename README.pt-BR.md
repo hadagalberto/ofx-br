@@ -42,19 +42,20 @@ node dist/cli.js <arquivos...> [--format json|csv|ndjson] [--out arquivo] [--str
   [--merge] [--dedupe] [--quiet] [--locale pt-BR] [--delimiter ';'] [--bom] [--help]
 ```
 
-| Opção           | Significado                                                                                                                |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `--format FMT`  | `json` (padrão): array JSON de documentos. `csv`: uma linha por transação. `ndjson`: um documento JSON compacto por linha. |
-| `--out ARQUIVO` | Escreve em `ARQUIVO` em vez da saída padrão.                                                                               |
-| `--strict`      | Lança erro no primeiro problema em vez de acumular avisos.                                                                 |
-| `--tz OFFSET`   | Fuso aplicado a datas sem fuso explícito (padrão `-03:00`; ex.: `--tz +02:00`).                                            |
-| `--merge`       | Combina todos os arquivos em um documento, com um extrato por conta; implica `--dedupe`.                                   |
-| `--dedupe`      | Remove linhas que um arquivo anterior já lista (veja "Detalhes da saída"). Nunca remove linhas dentro de um arquivo.       |
-| `--quiet`       | Não imprime avisos no stderr.                                                                                              |
-| `--locale LOC`  | Formato de valor no CSV: `en` → `-1234.56`; `pt-BR` → `-1.234,56`.                                                         |
-| `--delimiter C` | Separador de campos do CSV (padrão `,`); use `--delimiter ';'` para planilhas pt-BR.                                       |
-| `--bom`         | Prefixa a saída com BOM UTF-8 (compatível com Excel).                                                                      |
-| `--help`        | Mostra a ajuda e encerra.                                                                                                  |
+| Opção                  | Significado                                                                                                                |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `--format FMT`         | `json` (padrão): array JSON de documentos. `csv`: uma linha por transação. `ndjson`: um documento JSON compacto por linha. |
+| `--out ARQUIVO`        | Escreve em `ARQUIVO` em vez da saída padrão.                                                                               |
+| `--strict`             | Lança erro no primeiro problema em vez de acumular avisos.                                                                 |
+| `--tz OFFSET`          | Fuso aplicado a datas sem fuso explícito (padrão `-03:00`; ex.: `--tz +02:00`).                                            |
+| `--merge`              | Combina todos os arquivos em um documento, com um extrato por conta; implica `--dedupe`.                                   |
+| `--dedupe`             | Remove linhas que um arquivo anterior já lista (veja "Detalhes da saída"). Nunca remove linhas dentro de um arquivo.       |
+| `--keep-balance-lines` | Mantém as linhas de saldo ("Saldo Anterior", "Saldo do dia") como transações em vez de separá-las.                         |
+| `--quiet`              | Não imprime avisos no stderr.                                                                                              |
+| `--locale LOC`         | Formato de valor no CSV: `en` → `-1234.56`; `pt-BR` → `-1.234,56`.                                                         |
+| `--delimiter C`        | Separador de campos do CSV (padrão `,`); use `--delimiter ';'` para planilhas pt-BR.                                       |
+| `--bom`                | Prefixa a saída com BOM UTF-8 (compatível com Excel).                                                                      |
+| `--help`               | Mostra a ajuda e encerra.                                                                                                  |
 
 Opções podem vir antes ou depois dos nomes de arquivo; `--` encerra a análise de opções. Opções com
 valor também aceitam `--opcao=valor`.
@@ -135,10 +136,11 @@ parseSgml(texto: string, opts?: {
 
 parse(texto: string, opts?: {
   strict?: boolean; tz?: string; encoding?: string; verifyBalance?: boolean;
+  keepBalanceLines?: boolean;
 }): OfxDocument
 
 parseBuffer(bytes: Uint8Array, opts?: {
-  strict?: boolean; tz?: string; verifyBalance?: boolean;
+  strict?: boolean; tz?: string; verifyBalance?: boolean; keepBalanceLines?: boolean;
 }): OfxDocument
 ```
 
@@ -179,6 +181,14 @@ Observações:
 - `tz` define o fuso de datas sem sufixo `[offset]`; padrão `-03:00` (BRT).
 - FITIDs repetidos dentro de um extrato geram duas linhas (`fitid`, `fitid#2`, …) e um aviso; FITID
   ausente recebe id determinístico `hash-<16 hex>`.
+- Linhas de saldo: alguns bancos (Banco do Brasil desde 2026) listam "Saldo Anterior" / "Saldo do
+  dia" dentro de `BANKTRANLIST` como transações CREDIT. Uma linha só é de saldo quando o FITID está
+  ausente ou vazio **e** o NAME ou MEMO, sem acentos, sem diferença de caixa e com espaços
+  colapsados, é exatamente `saldo anterior`, `saldo do dia` ou `saldo`. Essas linhas vão para
+  `statement.balanceLines` (`{ date, amount, label }[]`), com um aviso `balance-line-moved` cada,
+  e nunca inflam os créditos. Uma linha com FITID, ou com "saldo" dentro de um texto maior
+  (`PIX SALDO DEVEDOR FULANO`), continua transação. `keepBalanceLines: true` (CLI
+  `--keep-balance-lines`) mantém tudo como transação.
 - `verifyBalance: true` compara a soma das transações com `LEDGERBAL` e gera o aviso
   `balance-mismatch`. Ative apenas em exportações que listam todas as movimentações desde a
   abertura da conta.

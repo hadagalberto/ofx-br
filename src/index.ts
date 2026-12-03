@@ -32,6 +32,7 @@ export type { ParseOptions } from './parse.js';
 export type {
   Account,
   Balance,
+  BalanceLine,
   Counterparty,
   Installment,
   OfxDocument,
