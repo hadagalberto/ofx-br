@@ -118,8 +118,11 @@ import {
   parseSgml,
   parse,
   parseBuffer,
+  parseBlob,
+  summarize,
   toJson,
   toCsv,
+  toOfx,
   CSV_COLUMNS,
 } from 'ofx-br';
 ```
@@ -146,14 +149,19 @@ parseSgml(texto: string, opts?: {
 
 parse(texto: string, opts?: {
   strict?: boolean | 'all'; tz?: string; encoding?: string; verifyBalance?: boolean;
-  keepBalanceLines?: boolean; amountGrouping?: 'spec' | 'heuristic';
+  keepBalanceLines?: boolean; amountGrouping?: 'spec' | 'heuristic'; includeInvestments?: boolean;
 }): OfxDocument
 
 parseBuffer(bytes: Uint8Array, opts?: {
   strict?: boolean | 'all'; tz?: string; verifyBalance?: boolean; keepBalanceLines?: boolean;
-  amountGrouping?: 'spec' | 'heuristic';
+  amountGrouping?: 'spec' | 'heuristic'; includeInvestments?: boolean;
 }): OfxDocument
+
+parseBlob(blob: Blob, opts?): Promise<OfxDocument>  // mesmas opções de parseBuffer
 ```
+
+`parseBlob` lê um `File` do navegador (de um `<input type="file">`), o `blob()` de uma resposta
+`fetch` ou um `Blob` do Node. Ele analisa os bytes exatamente como o `parseBuffer`.
 
 `parseBuffer` é a entrada usual: detecta e decodifica os bytes (inclusive repara mojibake) e depois
 executa cabeçalho, árvore e mapeamento. O resultado é um `OfxDocument`:
@@ -230,6 +238,16 @@ Observações:
 - `verifyBalance: true` compara a soma das transações com `LEDGERBAL` e gera o aviso
   `balance-mismatch`. Ative apenas em exportações que listam todas as movimentações desde a
   abertura da conta.
+- Extratos de investimento: com `includeInvestments: true`, cada `INVSTMTMSGSRSV1/INVSTMTRS` vira
+  um extrato de `kind: 'investment'`.
+  - `account` traz `accountId` e `brokerId`.
+  - `transactions` traz as movimentações em dinheiro (`INVBANKTRAN`).
+  - `trades` traz uma entrada por `BUYSTOCK`, `SELLSTOCK`, `BUYMF`, `SELLMF`, `INCOME` e
+    `REINVEST`: `{ type, fitid, tradeDate, memo, securityId, securityIdType, units, unitPrice,
+total, incomeType }`. `units` e `unitPrice` são as strings decimais exatas do arquivo; `total`
+    é `Money`.
+  - `availableBalance` é o `INVBAL/AVAILCASH`.
+  - Listas de títulos (`SECLISTMSGSRSV1`) e posições (`INVPOSLIST`) não são mapeadas.
 
 ### Auxiliares de exportação
 
@@ -243,7 +261,21 @@ toCsv(documento | documentos, opts?: {
   bom?: boolean;
 }): string
 // RFC 4180, CRLF, uma linha por transação
+
+summarize(documento): StatementSummary[]
+// por extrato: { kind, accountId, currency, period, credits, debits, net, count }
+// credits = soma dos valores positivos, debits = soma dos negativos (Money, centavos bigint);
+// linhas de saldo e operações de investimento não entram na soma
+
+toOfx(documento, opts?: { version?: '102' | '220' }): string
+// extratos bancários e de cartão de volta para OFX 1.02 SGML (padrão) ou OFX 2.2 XML, UTF-8
 ```
+
+O `toOfx` escreve o FITID emitido, ou o `id` da transação quando o arquivo não tinha FITID. Ele
+escreve o valor como o banco o emitiu e devolve as linhas de saldo como linhas sem FITID. Ler a
+saída com `parse` dá, portanto, os mesmos ids, valores, datas e memos. Um `TRNTYPE` ausente é
+escrito como `OTHER` e um `ACCTTYPE` ausente como `CHECKING`. Extratos de investimento não são
+escritos.
 
 ### Auxiliares exportados separadamente
 

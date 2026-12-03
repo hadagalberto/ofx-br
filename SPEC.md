@@ -38,12 +38,13 @@ interface OfxDocument {
   statements: Statement[]; warnings: ParseWarning[]; encoding: string;
 }
 interface Statement {
-  kind: 'bank' | 'creditcard'; currency: string /* ISO 4217 */;
-  account: { bankId?: string; bankName?: string /* resolved from COMPE/ISPB table */; branchId?: string; accountId: string; accountType?: string; };
+  kind: 'bank' | 'creditcard' | 'investment' /* investment only with includeInvestments */; currency: string /* ISO 4217 */;
+  account: { bankId?: string; bankName?: string /* resolved from COMPE/ISPB table */; branchId?: string; accountId: string; accountType?: string; brokerId?: string /* INVACCTFROM */; };
   period: { start?: string; end?: string }; // ISO 8601 with offset
   ledgerBalance?: { amount: Money; date?: string }; availableBalance?: { amount: Money; date?: string };
   transactions: Transaction[];
   balanceLines?: { date: string; amount: Money; label: string }[]; // FITID-less "Saldo Anterior"/"Saldo do dia" rows, moved out of transactions unless keepBalanceLines
+  trades?: { type: 'BUYSTOCK' | 'SELLSTOCK' | 'BUYMF' | 'SELLMF' | 'INCOME' | 'REINVEST'; fitid?: string; tradeDate: string; memo?: string; securityId?: string; securityIdType?: string; units?: string; unitPrice?: string; total: Money; incomeType?: string }[]; // investment statements only
 }
 interface Transaction {
   id: string /* FITID, or deterministic hash when missing/duplicated */; fitid?: string;
@@ -67,9 +68,11 @@ type Money = { cents: bigint; currency: string; }  // never floats; also expose 
 - **Credit card**: amounts sign convention normalized (purchases = debit), installments "PARC 02/10" detected → `installment: { current, total }`. On card statements only, a trailing `N/M` (1 ≤ N ≤ M ≤ 48, M ≥ 2) is also an installment unless it equals the posting day/month.
 - **Dedup**: duplicate FITIDs within a statement (some banks reuse) → keep both, make ids unique deterministically (`fitid#2`), warn.
 - **Strict mode**: every warning code has a severity (`WARNING_SEVERITY`: `info` | `warning` | `error`). `strict: true` throws on `error` only (data reaching the output may be wrong or missing: unparsable amount, repaired/missing DTPOSTED, file truncated mid-aggregate, skipped statement or message set, missing header, NUL bytes); `strict: 'all'` (CLI `--strict=all`) throws on any header/tree/mapping problem.
-- **Message sets**: `SIGNONMSGSRSV1`, `BANKMSGSRSV1` and `CREDITCARDMSGSRSV1` are mapped. Any other `…MSGSRSV1`/`…MSGSRSV2` aggregate is skipped with an `unsupported-message-set` warning (strict: error); the CLI exits 1 on a file with no statement and such a warning unless `--allow-empty`.
+- **Message sets**: `SIGNONMSGSRSV1`, `BANKMSGSRSV1` and `CREDITCARDMSGSRSV1` are mapped; `INVSTMTMSGSRSV1` too with `includeInvestments: true` (cash movements in `transactions`, buys/sells/income in `trades`, `INVBAL/AVAILCASH` as `availableBalance`). Any other `…MSGSRSV1`/`…MSGSRSV2` aggregate is skipped with an `unsupported-message-set` warning (strict: error); the CLI exits 1 on a file with no statement and such a warning unless `--allow-empty`.
 - **Balance lines**: a `STMTTRN` with a missing/empty FITID whose NAME or MEMO folds to exactly `saldo anterior`, `saldo do dia` or `saldo` (Banco do Brasil exports) is a balance, not a movement: moved to `statement.balanceLines` with a `balance-line-moved` warning; `keepBalanceLines: true` / `--keep-balance-lines` keeps it as a transaction.
 - **Balance check**: optional `verifyBalance` computes running sum vs LEDGERBAL and reports mismatch as a warning.
+
+- **Output helpers**: `summarize(document)` (per-statement credits/debits/net/count in bigint cents), `parseBlob(blob)` (= `parseBuffer` of the Blob's bytes) and `toOfx(document, { version: '102' | '220' })` (bank and card statements back to OFX; `parse(toOfx(doc))` keeps ids, amounts, dates and memos).
 
 ## CLI (`ofx-br`)
 

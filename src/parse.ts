@@ -64,6 +64,13 @@ export interface ParseOptions {
    * (`10.500` → R$ 10.500,00, warned `amount-ambiguous`).
    */
   amountGrouping?: AmountGrouping;
+  /**
+   * Map investment statements (`INVSTMTMSGSRSV1`) as statements of kind
+   * `'investment'`: cash movements in `transactions`, buys, sells and income
+   * in `trades`. Default `false`: the message set is skipped and reported as
+   * `unsupported-message-set`.
+   */
+  includeInvestments?: boolean;
 }
 
 /** The default BRT offset applied to datetimes without a timezone suffix. */
@@ -116,6 +123,7 @@ export function parse(text: string, options: ParseOptions = {}): OfxDocument {
     verifyBalance: options.verifyBalance,
     keepBalanceLines: options.keepBalanceLines,
     amountGrouping: options.amountGrouping,
+    includeInvestments: options.includeInvestments,
   });
 
   return {
@@ -145,7 +153,20 @@ export function parseBuffer(
     verifyBalance: options.verifyBalance,
     keepBalanceLines: options.keepBalanceLines,
     amountGrouping: options.amountGrouping,
+    includeInvestments: options.includeInvestments,
   });
   document.warnings = [...decoded.warnings, ...document.warnings];
   return document;
+}
+
+/**
+ * Parses an OFX `Blob` (a browser `File` from an `<input type="file">`, a
+ * fetch response's `blob()`, or Node's `Blob`) exactly like
+ * {@linkcode parseBuffer} parses its bytes.
+ */
+export async function parseBlob(
+  blob: Blob,
+  options: Omit<ParseOptions, 'encoding'> = {},
+): Promise<OfxDocument> {
+  return parseBuffer(new Uint8Array(await blob.arrayBuffer()), options);
 }

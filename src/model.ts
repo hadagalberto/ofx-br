@@ -8,8 +8,11 @@
 import type { Money } from './money.js';
 import type { ParseWarning } from './types.js';
 
-/** Account kind a statement covers. */
-export type StatementKind = 'bank' | 'creditcard';
+/**
+ * Account kind a statement covers. `'investment'` statements are mapped only
+ * with `includeInvestments: true` (improvement P2-11).
+ */
+export type StatementKind = 'bank' | 'creditcard' | 'investment';
 
 /** Whether a transaction moves money in (`credit`) or out (`debit`). */
 export type TransactionDirection = 'credit' | 'debit';
@@ -88,6 +91,8 @@ export interface Account {
   accountId: string;
   /** `ACCTTYPE` raw (`'CHECKING'`, `'SAVINGS'`). */
   accountType?: string;
+  /** `BROKERID` of an investment account (`INVACCTFROM`). */
+  brokerId?: string;
 }
 
 /** `BANKTRANLIST` period, ISO 8601. */
@@ -121,9 +126,48 @@ export interface BalanceLine {
   label: string;
 }
 
-/** One bank or credit-card statement (`STMTTRNRS/STMTRS` or `CCSTMTTRNRS/CCSTMTRS`). */
+/** Investment transaction aggregates mapped into {@linkcode Trade}s. */
+export type TradeType = 'BUYSTOCK' | 'SELLSTOCK' | 'BUYMF' | 'SELLMF' | 'INCOME' | 'REINVEST';
+
+/**
+ * One security trade or income event of an investment statement
+ * (`INVTRANLIST/BUYSTOCK`, `SELLSTOCK`, `BUYMF`, `SELLMF`, `INCOME`,
+ * `REINVEST`). Units and prices are kept as the exact decimal strings the
+ * file holds; only the cash total is converted to {@linkcode Money}.
+ */
+export interface Trade {
+  /** The aggregate the trade came from. */
+  type: TradeType;
+  /** `INVTRAN/FITID`. */
+  fitid?: string;
+  /** `INVTRAN/DTTRADE` as ISO 8601; `''` when missing or unparsable (warned). */
+  tradeDate: string;
+  /** `INVTRAN/MEMO`, cleaned. */
+  memo?: string;
+  /** `SECID/UNIQUEID` (an ISIN, CUSIP or ticker). */
+  securityId?: string;
+  /** `SECID/UNIQUEIDTYPE` (`'ISIN'`, `'CUSIP'`, …). */
+  securityIdType?: string;
+  /** `UNITS`, verbatim (trimmed). Absent for `INCOME`. */
+  units?: string;
+  /** `UNITPRICE`, verbatim (trimmed). Absent for `INCOME`. */
+  unitPrice?: string;
+  /** `TOTAL`: the cash effect, exact cents (negative for a purchase). */
+  total: Money;
+  /** `INCOMETYPE` of `INCOME`/`REINVEST` (`'DIV'`, `'INTEREST'`, …). */
+  incomeType?: string;
+}
+
+/**
+ * One statement: bank (`STMTTRNRS/STMTRS`), credit card
+ * (`CCSTMTTRNRS/CCSTMTRS`) or, with `includeInvestments: true`, investment
+ * (`INVSTMTTRNRS/INVSTMTRS`).
+ */
 export interface Statement {
-  /** `'bank'` from `BANKMSGSRSV1`, `'creditcard'` from `CREDITCARDMSGSRSV1`. */
+  /**
+   * `'bank'` from `BANKMSGSRSV1`, `'creditcard'` from `CREDITCARDMSGSRSV1`,
+   * `'investment'` from `INVSTMTMSGSRSV1`.
+   */
   kind: StatementKind;
   /** `CURDEF` (ISO 4217); `'XXX'` when the export omits it (warned). */
   currency: string;
@@ -133,10 +177,18 @@ export interface Statement {
   period: StatementPeriod;
   /** `LEDGERBAL`, when present and parsable. */
   ledgerBalance?: Balance;
-  /** `AVAILBAL`, when present and parsable. */
+  /**
+   * `AVAILBAL`, when present and parsable. For an investment statement:
+   * `INVBAL/AVAILCASH`, dated by `DTASOF`.
+   */
   availableBalance?: Balance;
-  /** Transactions in document order. */
+  /**
+   * Transactions in document order. For an investment statement: the cash
+   * movements (`INVBANKTRAN/STMTTRN`).
+   */
   transactions: Transaction[];
+  /** Investment statements only: trades and income events, in document order. */
+  trades?: Trade[];
   /**
    * Balance lines moved out of `transactions` (rows with no FITID whose
    * `NAME`/`MEMO` is exactly "Saldo Anterior", "Saldo do dia" or "Saldo"),

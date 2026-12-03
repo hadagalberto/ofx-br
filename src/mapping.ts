@@ -4,8 +4,9 @@
  *
  * Walks the tree leniently and in document order: `SONRS` → sign-on, every
  * `STMTTRNRS/STMTRS` → a bank statement, every `CCSTMTTRNRS/CCSTMTRS` → a
- * credit-card statement — wrapper-less bodies, missing wrappers and repeated
- * message sets all map. Missing leaves are tolerated (with warnings);
+ * credit-card statement, and — with `includeInvestments` — every
+ * `INVSTMTTRNRS/INVSTMTRS` → an investment statement; wrapper-less bodies,
+ * missing wrappers and repeated message sets all map. Missing leaves are tolerated (with warnings);
  * unparsable amounts skip the transaction (a row without an amount is not a
  * transaction); transaction ids stay unique and deterministic: raw `FITID`,
  * `FITID#2` for duplicates (warned), `hash-<16 hex>` when the FITID is
@@ -30,6 +31,8 @@ import type {
   Statement,
   StatementKind,
   StatementPeriod,
+  Trade,
+  TradeType,
   Transaction,
   TransactionDirection,
 } from './model.js';
@@ -90,6 +93,11 @@ export interface MappingOptions {
   keepBalanceLines?: boolean;
   /** How a lone amount separator is read; see `parseAmountToCents`. Default `'spec'`. */
   amountGrouping?: AmountGrouping;
+  /**
+   * Map `INVSTMTMSGSRSV1` investment statements (cash movements and trades)
+   * instead of reporting them as `unsupported-message-set`. Default `false`.
+   */
+  includeInvestments?: boolean;
 }
 
 /** Result of {@linkcode mapDocument}. */
@@ -665,6 +673,51 @@ function mapTransaction(
   return transaction;
 }
 
+/** `CURDEF`, or `'XXX'` (warned) when the statement omits it. */
+function statementCurrency(response: SgmlElement, sink: WarningSink): string {
+  const rawCurrency = childText(response, 'CURDEF');
+  if (rawCurrency === undefined || rawCurrency === '') {
+    sink.add(
+      'missing-currency',
+      'No <CURDEF> element in the statement; currency recorded as XXX (no currency)',
+      response.offset,
+    );
+    return 'XXX';
+  }
+  return rawCurrency;
+}
+
+/** `DTSTART`/`DTEND` of a `BANKTRANLIST` or `INVTRANLIST`. */
+function mapPeriod(
+  tranList: SgmlElement | undefined,
+  sink: WarningSink,
+  defaultOffsetMinutes: number,
+): StatementPeriod {
+  const period: StatementPeriod = {};
+  if (tranList === undefined) {
+    return period;
+  }
+  const start = mapDate(
+    childText(tranList, 'DTSTART'),
+    firstChild(tranList, 'DTSTART'),
+    sink,
+    defaultOffsetMinutes,
+  );
+  const end = mapDate(
+    childText(tranList, 'DTEND'),
+    firstChild(tranList, 'DTEND'),
+    sink,
+    defaultOffsetMinutes,
+  );
+  if (start.iso !== undefined) {
+    period.start = start.iso;
+  }
+  if (end.iso !== undefined) {
+    period.end = end.iso;
+  }
+  return period;
+}
+
 /** Maps `STMTRS`/`CCSTMTRS` into a normalized statement. */
 function mapStatement(
   response: SgmlElement,
@@ -673,43 +726,10 @@ function mapStatement(
   defaultOffsetMinutes: number,
 ): Statement {
   const kind = context.kind;
-  const rawCurrency = childText(response, 'CURDEF');
-  let currency: string;
-  if (rawCurrency === undefined || rawCurrency === '') {
-    currency = 'XXX';
-    sink.add(
-      'missing-currency',
-      'No <CURDEF> element in the statement; currency recorded as XXX (no currency)',
-      response.offset,
-    );
-  } else {
-    currency = rawCurrency;
-  }
-
+  const currency = statementCurrency(response, sink);
   const account = mapAccount(response, kind, sink);
-
-  const period: StatementPeriod = {};
   const tranList = firstChild(response, 'BANKTRANLIST');
-  if (tranList !== undefined) {
-    const start = mapDate(
-      childText(tranList, 'DTSTART'),
-      firstChild(tranList, 'DTSTART'),
-      sink,
-      defaultOffsetMinutes,
-    );
-    const end = mapDate(
-      childText(tranList, 'DTEND'),
-      firstChild(tranList, 'DTEND'),
-      sink,
-      defaultOffsetMinutes,
-    );
-    if (start.iso !== undefined) {
-      period.start = start.iso;
-    }
-    if (end.iso !== undefined) {
-      period.end = end.iso;
-    }
-  }
+  const period = mapPeriod(tranList, sink, defaultOffsetMinutes);
 
   const ledgerElement = firstChild(response, 'LEDGERBAL');
   const ledgerBalance = mapBalance(
@@ -820,6 +840,197 @@ function mapStatementResponse(
   return responses.map((response) => mapStatement(response, context, sink, defaultOffsetMinutes));
 }
 
+// ---------------------------------------------------------------- investments
+
+/** `INVTRANLIST` children mapped into trades, with the aggregate holding the fields. */
+const TRADE_AGGREGATES: Readonly<Record<TradeType, string | undefined>> = {
+  BUYSTOCK: 'INVBUY',
+  SELLSTOCK: 'INVSELL',
+  BUYMF: 'INVBUY',
+  SELLMF: 'INVSELL',
+  INCOME: undefined, // fields sit directly in INCOME
+  REINVEST: undefined, // fields sit directly in REINVEST
+};
+
+function isTradeType(name: string): name is TradeType {
+  return Object.prototype.hasOwnProperty.call(TRADE_AGGREGATES, name);
+}
+
+/** Maps one trade aggregate, or `undefined` (warned) when its `TOTAL` is unparsable. */
+function mapTrade(
+  element: SgmlElement,
+  type: TradeType,
+  currency: string,
+  context: StatementContext,
+  sink: WarningSink,
+  defaultOffsetMinutes: number,
+): Trade | undefined {
+  const innerName = TRADE_AGGREGATES[type];
+  const inner = (innerName === undefined ? element : firstChild(element, innerName)) ?? element;
+  const totalElement = firstChild(inner, 'TOTAL');
+  const rawTotal = totalElement?.text;
+  const cents =
+    rawTotal !== undefined
+      ? parseAmountToCents(rawTotal, amountWarnings(sink, totalElement?.offset ?? element.offset), {
+          grouping: context.amountGrouping,
+        })
+      : undefined;
+  if (cents === undefined) {
+    sink.add(
+      'invalid-amount',
+      `Trade total ${JSON.stringify(rawTotal ?? '')} in <${type}> is missing or could not be ` +
+        'parsed; the trade was skipped',
+      totalElement?.offset ?? element.offset,
+    );
+    return undefined;
+  }
+  const invtran = firstChild(inner, 'INVTRAN');
+  const tradeDate =
+    invtran === undefined
+      ? undefined
+      : mapDate(
+          childText(invtran, 'DTTRADE'),
+          firstChild(invtran, 'DTTRADE'),
+          sink,
+          defaultOffsetMinutes,
+        ).iso;
+  const trade: Trade = { type, tradeDate: tradeDate ?? '', total: { cents, currency } };
+  const fitid = invtran === undefined ? undefined : cleanText(childText(invtran, 'FITID'));
+  if (fitid !== undefined) {
+    trade.fitid = fitid;
+  }
+  const memo = invtran === undefined ? undefined : cleanText(childText(invtran, 'MEMO'));
+  if (memo !== undefined) {
+    trade.memo = memo;
+  }
+  const secid = firstChild(inner, 'SECID');
+  const securityId = secid === undefined ? undefined : cleanText(childText(secid, 'UNIQUEID'));
+  if (securityId !== undefined) {
+    trade.securityId = securityId;
+  }
+  const securityIdType =
+    secid === undefined ? undefined : cleanText(childText(secid, 'UNIQUEIDTYPE'));
+  if (securityIdType !== undefined) {
+    trade.securityIdType = securityIdType;
+  }
+  const units = cleanText(childText(inner, 'UNITS'));
+  if (units !== undefined) {
+    trade.units = units;
+  }
+  const unitPrice = cleanText(childText(inner, 'UNITPRICE'));
+  if (unitPrice !== undefined) {
+    trade.unitPrice = unitPrice;
+  }
+  const incomeType = cleanText(childText(inner, 'INCOMETYPE'));
+  if (incomeType !== undefined) {
+    trade.incomeType = incomeType;
+  }
+  return trade;
+}
+
+/** Maps `INVSTMTRS` into an investment statement (improvement P2-11). */
+function mapInvestmentStatement(
+  response: SgmlElement,
+  context: StatementContext,
+  sink: WarningSink,
+  defaultOffsetMinutes: number,
+): Statement {
+  const currency = statementCurrency(response, sink);
+
+  const from = firstChild(response, 'INVACCTFROM');
+  const accountId = from === undefined ? '' : (childText(from, 'ACCTID') ?? '');
+  if (accountId === '') {
+    sink.add(
+      'missing-account-id',
+      '<INVACCTFROM>/<ACCTID> is missing or empty in the investment statement',
+      from?.offset ?? response.offset,
+    );
+  }
+  const account: Account = { accountId };
+  const brokerId = from === undefined ? undefined : cleanText(childText(from, 'BROKERID'));
+  if (brokerId !== undefined) {
+    account.brokerId = brokerId;
+  }
+
+  const tranList = firstChild(response, 'INVTRANLIST');
+  const period = mapPeriod(tranList, sink, defaultOffsetMinutes);
+  const transactions: Transaction[] = [];
+  const trades: Trade[] = [];
+  if (tranList !== undefined) {
+    const seenIds = new Set<string>();
+    for (const child of tranList.children) {
+      if (child.name === 'INVBANKTRAN') {
+        const stmttrn = firstChild(child, 'STMTTRN');
+        const transaction =
+          stmttrn === undefined
+            ? undefined
+            : mapTransaction(stmttrn, currency, context, sink, defaultOffsetMinutes, seenIds);
+        if (transaction !== undefined) {
+          transactions.push(transaction);
+          seenIds.add(transaction.id);
+        }
+      } else if (isTradeType(child.name)) {
+        const trade = mapTrade(child, child.name, currency, context, sink, defaultOffsetMinutes);
+        if (trade !== undefined) {
+          trades.push(trade);
+        }
+      }
+    }
+  }
+
+  const statement: Statement = { kind: 'investment', currency, account, period, transactions };
+  statement.trades = trades;
+  const invbal = firstChild(response, 'INVBAL');
+  const cash = invbal === undefined ? undefined : firstChild(invbal, 'AVAILCASH');
+  if (cash !== undefined) {
+    const rawCash = cash.text ?? '';
+    const cents = parseAmountToCents(rawCash, amountWarnings(sink, cash.offset), {
+      grouping: context.amountGrouping,
+    });
+    if (cents === undefined) {
+      sink.add(
+        'invalid-amount',
+        `Available cash ${JSON.stringify(rawCash)} could not be parsed; the balance was skipped`,
+        cash.offset,
+      );
+    } else {
+      const balance: Balance = { amount: { cents, currency } };
+      const asOf = mapDate(
+        childText(response, 'DTASOF'),
+        firstChild(response, 'DTASOF'),
+        sink,
+        defaultOffsetMinutes,
+      ).iso;
+      if (asOf !== undefined) {
+        balance.date = asOf;
+      }
+      statement.availableBalance = balance;
+    }
+  }
+  return statement;
+}
+
+/** Maps one `INVSTMTTRNRS` into zero or more investment statements. */
+function mapInvestmentResponse(
+  trnrs: SgmlElement,
+  context: StatementContext,
+  sink: WarningSink,
+  defaultOffsetMinutes: number,
+): Statement[] {
+  const responses = childrenNamed(trnrs, 'INVSTMTRS');
+  if (responses.length === 0) {
+    sink.add(
+      'statement-error',
+      `No <INVSTMTRS> aggregate in <${trnrs.name}>; the statement was skipped`,
+      trnrs.offset,
+    );
+    return [];
+  }
+  return responses.map((response) =>
+    mapInvestmentStatement(response, context, sink, defaultOffsetMinutes),
+  );
+}
+
 // ------------------------------------------------------------------ entry point
 
 /** Response message sets this mapper understands. */
@@ -848,6 +1059,7 @@ export function mapDocument(root: SgmlElement, options: MappingOptions): Mapping
   const verifyBalance = options.verifyBalance ?? false;
   const keepBalanceLines = options.keepBalanceLines ?? false;
   const amountGrouping = options.amountGrouping ?? 'spec';
+  const includeInvestments = options.includeInvestments ?? false;
 
   let signOn: SignOn | undefined;
   const statements: Statement[] = [];
@@ -883,13 +1095,30 @@ export function mapDocument(root: SgmlElement, options: MappingOptions): Mapping
       );
       continue;
     }
-    if (isUnsupportedMessageSet(element.name)) {
+    if (includeInvestments && element.name === 'INVSTMTTRNRS') {
+      statements.push(
+        ...mapInvestmentResponse(
+          element,
+          { kind: 'investment', verifyBalance, keepBalanceLines, amountGrouping },
+          sink,
+          defaultOffsetMinutes,
+        ),
+      );
+      continue;
+    }
+    if (
+      isUnsupportedMessageSet(element.name) &&
+      !(includeInvestments && element.name === 'INVSTMTMSGSRSV1')
+    ) {
       // Never mapped, never descended into: a statement inside it would be
       // mapped with the wrong semantics (improvement P1-5).
       sink.add(
         'unsupported-message-set',
         `Message set <${element.name}> is not supported and was skipped; ofx-br maps ` +
-          SUPPORTED_MESSAGE_SETS.join(', '),
+          SUPPORTED_MESSAGE_SETS.join(', ') +
+          (element.name === 'INVSTMTMSGSRSV1'
+            ? ' (INVSTMTMSGSRSV1 with includeInvestments: true)'
+            : ''),
         element.offset,
       );
       continue;

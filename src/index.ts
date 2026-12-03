@@ -27,8 +27,12 @@ export type {
   SgmlParseResult,
   SgmlWarningCode,
 } from './sgml/tree.js';
-export { parse, parseBuffer } from './parse.js';
+export { parse, parseBlob, parseBuffer } from './parse.js';
 export type { ParseOptions } from './parse.js';
+export { summarize } from './summary.js';
+export type { StatementSummary } from './summary.js';
+export { toOfx } from './writer.js';
+export type { ToOfxOptions } from './writer.js';
 export type {
   Account,
   Balance,
@@ -41,6 +45,8 @@ export type {
   Statement,
   StatementKind,
   StatementPeriod,
+  Trade,
+  TradeType,
   Transaction,
   TransactionDirection,
 } from './model.js';

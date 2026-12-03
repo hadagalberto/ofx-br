@@ -115,8 +115,11 @@ import {
   parseSgml,
   parse,
   parseBuffer,
+  parseBlob,
+  summarize,
   toJson,
   toCsv,
+  toOfx,
   CSV_COLUMNS,
 } from 'ofx-br';
 ```
@@ -143,14 +146,19 @@ parseSgml(text: string, opts?: {
 
 parse(text: string, opts?: {
   strict?: boolean | 'all'; tz?: string; encoding?: string; verifyBalance?: boolean;
-  keepBalanceLines?: boolean; amountGrouping?: 'spec' | 'heuristic';
+  keepBalanceLines?: boolean; amountGrouping?: 'spec' | 'heuristic'; includeInvestments?: boolean;
 }): OfxDocument
 
 parseBuffer(bytes: Uint8Array, opts?: {
   strict?: boolean | 'all'; tz?: string; verifyBalance?: boolean; keepBalanceLines?: boolean;
-  amountGrouping?: 'spec' | 'heuristic';
+  amountGrouping?: 'spec' | 'heuristic'; includeInvestments?: boolean;
 }): OfxDocument
+
+parseBlob(blob: Blob, opts?): Promise<OfxDocument>  // same options as parseBuffer
 ```
+
+`parseBlob` reads a browser `File` (from `<input type="file">`), a `fetch` response's `blob()` or a
+Node `Blob`. It parses the bytes exactly as `parseBuffer` does.
 
 `parseBuffer` is the usual entry point: it detects and decodes bytes (including mojibake repair),
 then runs header, tree and mapping. The result is an `OfxDocument`:
@@ -227,6 +235,16 @@ Notes:
 - `verifyBalance: true` compares each statement's transaction sum with `LEDGERBAL` and reports a
   `balance-mismatch` warning. Enable it only for exports that list every movement since the
   account opening.
+- Investment statements: with `includeInvestments: true`, each `INVSTMTMSGSRSV1/INVSTMTRS` becomes
+  a statement of `kind: 'investment'`.
+  - `account` holds `accountId` and `brokerId`.
+  - `transactions` holds the cash movements (`INVBANKTRAN`).
+  - `trades` holds one entry per `BUYSTOCK`, `SELLSTOCK`, `BUYMF`, `SELLMF`, `INCOME` and
+    `REINVEST`: `{ type, fitid, tradeDate, memo, securityId, securityIdType, units, unitPrice,
+total, incomeType }`. `units` and `unitPrice` are the exact decimal strings from the file;
+    `total` is `Money`.
+  - `availableBalance` is `INVBAL/AVAILCASH`.
+  - Securities lists (`SECLISTMSGSRSV1`) and positions (`INVPOSLIST`) are not mapped.
 
 ### Export helpers
 
@@ -240,7 +258,20 @@ toCsv(document | documents, opts?: {
   bom?: boolean;
 }): string
 // RFC 4180, CRLF, one row per transaction
+
+summarize(document): StatementSummary[]
+// per statement: { kind, accountId, currency, period, credits, debits, net, count }
+// credits = sum of positive amounts, debits = sum of negative amounts (Money, bigint cents);
+// balance lines and investment trades are not summed
+
+toOfx(document, opts?: { version?: '102' | '220' }): string
+// bank and credit-card statements back to OFX 1.02 SGML (default) or OFX 2.2 XML, UTF-8
 ```
+
+`toOfx` writes the emitted FITID, or the transaction `id` when the file had none. It writes the
+amount as the bank emitted it, and writes balance lines back as FITID-less rows. Reading its
+output with `parse` therefore gives the same ids, amounts, dates and memos. A missing `TRNTYPE` is
+written as `OTHER`, and a missing `ACCTTYPE` as `CHECKING`. Investment statements are not written.
 
 ### Helpers exported piecewise
 
