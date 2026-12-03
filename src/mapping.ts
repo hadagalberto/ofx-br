@@ -15,7 +15,7 @@
  * warnings are resolved to line/column in a single ascending pass, so a
  * 100k-transaction file with 100k problems still costs O(text).
  */
-import { normalizeBankId, resolveBank } from './banks.js';
+import { resolveBank } from './banks.js';
 import { parseOfxDateTime } from './datetime.js';
 import type { OfxDateWarningCode, OfxDateTimeResult } from './datetime.js';
 import { enrichTransaction } from './enrich.js';
@@ -312,6 +312,17 @@ function mapSignOn(sonrs: SgmlElement, sink: WarningSink, defaultOffsetMinutes: 
 
 // ------------------------------------------------------------------ statement
 
+/**
+ * `account.bankId` as emitted (trimmed). A bare 1–3 digit COMPE code is
+ * zero-padded to 3 digits (`41` → `041`), as it always was; a 4-digit
+ * zero-padded code (`0341`) stays exactly as the bank wrote it — only the
+ * bank-name resolution strips the extra zero (improvement P1-2).
+ */
+function formatBankId(raw: string): string {
+  const trimmed = raw.trim();
+  return /^\d{1,3}$/.test(trimmed) ? trimmed.padStart(3, '0') : trimmed;
+}
+
 /** Maps `BANKACCTFROM` (bank) or `CCACCTFROM` (credit card) into the account model. */
 function mapAccount(response: SgmlElement, kind: StatementKind, sink: WarningSink): Account {
   const aggregateName = kind === 'bank' ? 'BANKACCTFROM' : 'CCACCTFROM';
@@ -337,7 +348,7 @@ function mapAccount(response: SgmlElement, kind: StatementKind, sink: WarningSin
   if (kind === 'bank') {
     const rawBankId = childText(from, 'BANKID');
     if (rawBankId !== undefined && rawBankId !== '') {
-      account.bankId = normalizeBankId(rawBankId);
+      account.bankId = formatBankId(rawBankId);
       const bank = resolveBank(rawBankId);
       if (bank !== undefined) {
         account.bankName = bank.shortName;

@@ -66,7 +66,10 @@ export interface SignOn {
 
 /** Account a statement refers to. */
 export interface Account {
-  /** OFX `BANKID`, normalized to the zero-padded COMPE code when numeric. */
+  /**
+   * OFX `BANKID` as emitted. A bare 1–3 digit code is zero-padded to 3 digits
+   * (`41` → `041`); a 4-digit zero-padded code (`0341`) is kept verbatim.
+   */
   bankId?: string;
   /** Resolved from the embedded COMPE/ISPB table, when the bank is Brazilian. */
   bankName?: string;

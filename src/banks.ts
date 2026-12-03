@@ -304,16 +304,30 @@ const BY_ISPB: ReadonlyMap<string, BrazilianBank> = new Map(
 );
 
 /**
- * Resolves a bank by its COMPE code, as emitted in OFX `BANKID`:
- * `'341'`, `'41'` and `' 341 '` all resolve (1–3 digits are zero-padded).
- * Longer or non-numeric values resolve to `undefined`.
+ * Converts a numeric `BANKID` of 1–4 digits to the 3-digit COMPE code: leading
+ * zeros are stripped, then the value is left-padded to 3 digits. Real exports
+ * carry the 4-digit zero-padded form (`0341`, `0237`, `0104`, `0260`) as well
+ * as the bare one (`341`, `1`). A 4-digit value without a leading zero
+ * (`3410`) is not a COMPE code and yields `undefined`, like any non-numeric or
+ * longer value.
  */
-export function resolveBankByCompe(code: string): BrazilianBank | undefined {
-  const trimmed = code.trim();
-  if (!/^\d{1,3}$/.test(trimmed)) {
+function compeCode(id: string): string | undefined {
+  const trimmed = id.trim();
+  if (!/^\d{1,4}$/.test(trimmed)) {
     return undefined;
   }
-  return BY_COMPE.get(trimmed.padStart(3, '0'));
+  const code = trimmed.replace(/^0+/, '').padStart(3, '0');
+  return code.length === 3 ? code : undefined;
+}
+
+/**
+ * Resolves a bank by its COMPE code, as emitted in OFX `BANKID`:
+ * `'341'`, `'41'`, `' 341 '` and the 4-digit zero-padded `'0341'` all
+ * resolve. Other values resolve to `undefined`.
+ */
+export function resolveBankByCompe(code: string): BrazilianBank | undefined {
+  const compe = compeCode(code);
+  return compe === undefined ? undefined : BY_COMPE.get(compe);
 }
 
 /** Resolves a bank by its 8-digit ISPB (`'60701190'`). */
@@ -326,23 +340,21 @@ export function resolveBankByIspb(ispb: string): BrazilianBank | undefined {
 }
 
 /**
- * Resolves a bank from an OFX `BANKID`: a 1–3 digit value is a COMPE code
- * (zero-padded, per SPEC), an 8 digit value is an ISPB. Anything else (foreign
- * banks, garbage) resolves to `undefined`.
+ * Resolves a bank from an OFX `BANKID`: a 1–4 digit value is a COMPE code
+ * (`'1'`, `'001'` and `'0001'` are the same bank), an 8-digit value is an
+ * ISPB. Anything else (foreign banks, garbage) resolves to `undefined`.
  */
 export function resolveBank(id: string): BrazilianBank | undefined {
   return resolveBankByCompe(id) ?? resolveBankByIspb(id);
 }
 
 /**
- * Normalizes an OFX `BANKID` for the normalized model: 1–3 digit numeric
- * values become the zero-padded COMPE code (`'341'`, `'41'` → `'041'`);
- * anything else is kept verbatim (trimmed).
+ * Normalizes an OFX `BANKID` to the 3-digit COMPE code: a numeric value of
+ * 1–4 digits has its leading zeros stripped and is left-padded to 3 digits
+ * (`'341'`, `'0341'` → `'341'`; `'41'` → `'041'`). Anything else, including
+ * a 4-digit value without a leading zero (`'3410'`), is kept verbatim
+ * (trimmed).
  */
 export function normalizeBankId(id: string): string {
-  const trimmed = id.trim();
-  if (/^\d{1,3}$/.test(trimmed)) {
-    return trimmed.padStart(3, '0');
-  }
-  return trimmed;
+  return compeCode(id) ?? id.trim();
 }
