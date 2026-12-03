@@ -1,0 +1,79 @@
+{
+  "notes": {
+    "account": "BANKID 077 is the 3-digit COMPE code of Banco Inter.",
+    "dates": "Date-only values (YYYYMMDD) are emitted as plain ISO dates (YYYY-MM-DD): a calendar day has no offset (src/datetime.ts module doc).",
+    "categories": "Pagamento efetuado / Pagamento de Convenio -> convenio; Deposito -> deposito; Pix -> pix (P2-9).",
+    "counterparty": "Only the Pix row has a transfer keyword; quotes around the payee are not part of the name."
+  },
+  "document": {
+    "encoding": "utf-8",
+    "serverDate": "2026-01-05",
+    "statements": [
+      {
+        "kind": "bank",
+        "currency": "BRL",
+        "account": {
+          "bankId": "077",
+          "bankName": "BANCO INTER",
+          "branchId": "0001",
+          "accountId": "1234567-8",
+          "accountType": "CHECKING"
+        },
+        "period": {
+          "start": "2025-12-29",
+          "end": "2026-01-05"
+        },
+        "ledgerBalance": {
+          "cents": "67550",
+          "date": "2026-01-05"
+        },
+        "transactions": [
+          {
+            "id": "inter-0001",
+            "fitid": "inter-0001",
+            "type": "DEBIT",
+            "direction": "debit",
+            "cents": "-18740",
+            "postedAt": "2025-12-29",
+            "memo": "Pagamento efetuado: \"ENERGIA EXEMPLO\"",
+            "category": "convenio"
+          },
+          {
+            "id": "inter-0002",
+            "fitid": "inter-0002",
+            "type": "DEBIT",
+            "direction": "debit",
+            "cents": "-9510",
+            "postedAt": "2025-12-30",
+            "memo": "Pagamento de Convenio: \"AGUA EXEMPLO\"",
+            "category": "convenio"
+          },
+          {
+            "id": "inter-0003",
+            "fitid": "inter-0003",
+            "type": "CREDIT",
+            "direction": "credit",
+            "cents": "50000",
+            "postedAt": "2026-01-02",
+            "memo": "Deposito: \"98765\"",
+            "category": "deposito"
+          },
+          {
+            "id": "inter-0004",
+            "fitid": "inter-0004",
+            "type": "DEBIT",
+            "direction": "debit",
+            "cents": "-4200",
+            "postedAt": "2026-01-05",
+            "memo": "Pix enviado: \"Ana Modelo\"",
+            "category": "pix",
+            "counterparty": {
+              "name": "Ana Modelo"
+            }
+          }
+        ]
+      }
+    ],
+    "warningCodes": []
+  }
+}

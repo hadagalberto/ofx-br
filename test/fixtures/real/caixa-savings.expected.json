@@ -1,0 +1,83 @@
+{
+  "notes": {
+    "account": "BANKID 0104 is kept verbatim and resolves through COMPE 104 (P1-2).",
+    "dates": "Date-only values (YYYYMMDD) are emitted as plain ISO dates (YYYY-MM-DD): a calendar day has no offset (src/datetime.ts module doc).",
+    "amounts": "A single comma is the decimal point (P2-8): -300,00 = -30000 cents; 1758,75 = 175875 cents.",
+    "categories": "TRANSF. -> transfer; TITULO COBRANCA -> boleto; CORRECAO POUPANCA -> rendimento (P2-9).",
+    "counterparty": "The connectors P/ and DE are not part of the name (P1-4)."
+  },
+  "document": {
+    "encoding": "windows-1252",
+    "serverDate": "2024-03-08",
+    "statements": [
+      {
+        "kind": "bank",
+        "currency": "BRL",
+        "account": {
+          "bankId": "0104",
+          "bankName": "CAIXA ECONOMICA FEDERAL",
+          "branchId": "0123",
+          "accountId": "00012345-6",
+          "accountType": "SAVINGS"
+        },
+        "period": {
+          "start": "2024-03-04",
+          "end": "2024-03-07"
+        },
+        "ledgerBalance": {
+          "cents": "175875",
+          "date": "2024-03-07"
+        },
+        "transactions": [
+          {
+            "id": "240304001",
+            "fitid": "240304001",
+            "type": "DEBIT",
+            "direction": "debit",
+            "cents": "-30000",
+            "postedAt": "2024-03-04",
+            "memo": "TRANSF.P/ MARIA EXEMPLO",
+            "category": "transfer",
+            "counterparty": {
+              "name": "MARIA EXEMPLO"
+            }
+          },
+          {
+            "id": "240305001",
+            "fitid": "240305001",
+            "type": "DEBIT",
+            "direction": "debit",
+            "cents": "-14537",
+            "postedAt": "2024-03-05",
+            "memo": "TITULO COBRANCA-IB",
+            "category": "boleto"
+          },
+          {
+            "id": "240306001",
+            "fitid": "240306001",
+            "type": "CREDIT",
+            "direction": "credit",
+            "cents": "412",
+            "postedAt": "2024-03-06",
+            "memo": "CORRECAO POUPANCA",
+            "category": "rendimento"
+          },
+          {
+            "id": "240307001",
+            "fitid": "240307001",
+            "type": "CREDIT",
+            "direction": "credit",
+            "cents": "120000",
+            "postedAt": "2024-03-07",
+            "memo": "TRANSF.DE JOAO EXEMPLO",
+            "category": "transfer",
+            "counterparty": {
+              "name": "JOAO EXEMPLO"
+            }
+          }
+        ]
+      }
+    ],
+    "warningCodes": []
+  }
+}

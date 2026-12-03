@@ -1,0 +1,85 @@
+{
+  "notes": {
+    "account": "BANKID 0260 is kept verbatim and resolves through COMPE 260 (P1-2).",
+    "categories": "Rows 1-2 name Pix -> pix (pix outranks transfer); row 3 is a plain transferência -> transfer; Pagamento de fatura has no rule.",
+    "counterparty": "Dash-separated template (P1-4): segment 2 is the name, segment 3 the document with bullets normalized to *; a fully masked document is omitted; bank segments are dropped."
+  },
+  "document": {
+    "encoding": "utf-8",
+    "serverDate": "2025-09-04T12:00:00-03:00",
+    "statements": [
+      {
+        "kind": "bank",
+        "currency": "BRL",
+        "account": {
+          "bankId": "0260",
+          "bankName": "NU PAGAMENTOS - IP",
+          "branchId": "1",
+          "accountId": "12345678-9",
+          "accountType": "CHECKING"
+        },
+        "period": {
+          "start": "2025-09-01T00:00:00-03:00",
+          "end": "2025-09-04T00:00:00-03:00"
+        },
+        "ledgerBalance": {
+          "cents": "129500",
+          "date": "2025-09-04T00:00:00-03:00"
+        },
+        "transactions": [
+          {
+            "id": "64f1a0c2-0000-4000-8000-000000000001",
+            "fitid": "64f1a0c2-0000-4000-8000-000000000001",
+            "type": "DEBIT",
+            "direction": "debit",
+            "cents": "-12000",
+            "postedAt": "2025-09-01T00:00:00-03:00",
+            "memo": "Transferência enviada pelo Pix - Ana Modelo - •••.456.789-•• - BANCO EXEMPLO S.A. (0999) Agência: 1 Conta: 12345-6",
+            "category": "pix",
+            "counterparty": {
+              "name": "Ana Modelo",
+              "document": "***.456.789-**"
+            }
+          },
+          {
+            "id": "64f1a0c2-0000-4000-8000-000000000002",
+            "fitid": "64f1a0c2-0000-4000-8000-000000000002",
+            "type": "CREDIT",
+            "direction": "credit",
+            "cents": "35000",
+            "postedAt": "2025-09-02T00:00:00-03:00",
+            "memo": "Transferência recebida pelo Pix - JOAO DA ROCHA - ***.***.***-** - BANCO EXEMPLO S.A. (0999) Agência: 1 Conta: 2222-3",
+            "category": "pix",
+            "counterparty": {
+              "name": "JOAO DA ROCHA"
+            }
+          },
+          {
+            "id": "64f1a0c2-0000-4000-8000-000000000003",
+            "fitid": "64f1a0c2-0000-4000-8000-000000000003",
+            "type": "CREDIT",
+            "direction": "credit",
+            "cents": "8000",
+            "postedAt": "2025-09-03T00:00:00-03:00",
+            "memo": "Transferência Recebida - Carla Exemplo - •••.654.321-•• - NU PAGAMENTOS - IP",
+            "category": "transfer",
+            "counterparty": {
+              "name": "Carla Exemplo",
+              "document": "***.654.321-**"
+            }
+          },
+          {
+            "id": "64f1a0c2-0000-4000-8000-000000000004",
+            "fitid": "64f1a0c2-0000-4000-8000-000000000004",
+            "type": "DEBIT",
+            "direction": "debit",
+            "cents": "-1500",
+            "postedAt": "2025-09-04T00:00:00-03:00",
+            "memo": "Pagamento de fatura"
+          }
+        ]
+      }
+    ],
+    "warningCodes": []
+  }
+}

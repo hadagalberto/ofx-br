@@ -294,10 +294,28 @@ agregados fecham implicitamente com aviso e `<STMTTRN>` repetidos sem fechamento
 
 ## Testes e corpus
 
-O corpus em `test/fixtures/` tem 38 arquivos OFX sintéticos (nomes fictícios; dígitos verificadores
+O corpus em `test/fixtures/` tem 39 arquivos OFX sintéticos (nomes fictícios; dígitos verificadores
 de CPF/CNPJ gerados e validados por `generate.mjs`) modelados após peculiaridades comumente
 observadas em exportações brasileiras. Cada um tem `.expected.json` completo e asserções explícitas
-de vetores válidos/inválidos em `test/fixtures.test.ts`; veja `test/fixtures/README.md`. Os testes
+de vetores válidos/inválidos em `test/fixtures.test.ts`; veja `test/fixtures/README.md`.
+
+`test/fixtures/real/` tem 8 arquivos que copiam a **estrutura** de exportações reais do Banco do
+Brasil, Bradesco, Itaú, Caixa, Inter, Nubank (conta e cartão) e Santander: cabeçalho, codificação,
+quebras de linha, estilo das tags, formato do `BANKID`, datas, valores, modelos de memo, FITIDs
+vazios ou repetidos e linhas de saldo. Todos os nomes, documentos, contas e valores são fictícios, e
+os documentos esperados foram escritos à mão (`test/fixtures/real/PROVENANCE.md`).
+
+Um oráculo diferencial compara o ofx-br com o
+[`ofxparse`](https://pypi.org/project/ofxparse/) 0.21 (Python) sobre esses arquivos sintéticos. O
+job `oracle` da CI o executa; localmente:
+
+```sh
+pip install ofxparse==0.21
+python scripts/oracle_ofxparse.py test/fixtures test/fixtures/real > oracle.json
+OFX_ORACLE=1 npx vitest run test/oracle.test.ts
+```
+
+Diferenças conhecidas ficam, com o motivo, em `test/oracle-divergences.json`. Os testes
 da CLI executam o `dist/cli.js` compilado como processo real. Testes propriedade (fast-check) cobrem
 parsing de valores e a garantia de "nunca lança no modo tolerante"; testes de desempenho analisam
 100 mil transações em menos de 2 segundos.

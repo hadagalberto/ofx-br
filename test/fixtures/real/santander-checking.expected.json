@@ -1,0 +1,75 @@
+{
+  "notes": {
+    "account": "BANKID 033 is the 3-digit COMPE code of Santander.",
+    "categories": "COMPRA CARTAO -> card-purchase; CHEQUE -> cheque; PIX -> pix.",
+    "counterparty": "The card brand MAESTRO and the 06/04 date are not part of the merchant (P1-4); PIX RECEBIDO is followed by the payer.",
+    "checkNumber": "CHECKNUM is copied verbatim, zeros included."
+  },
+  "document": {
+    "encoding": "windows-1252",
+    "serverDate": "2024-04-10T00:00:00-03:00",
+    "statements": [
+      {
+        "kind": "bank",
+        "currency": "BRL",
+        "account": {
+          "bankId": "033",
+          "bankName": "BCO SANTANDER (BRASIL) S.A.",
+          "branchId": "1234",
+          "accountId": "01001234-5",
+          "accountType": "CHECKING"
+        },
+        "period": {
+          "start": "2024-04-06T00:00:00-03:00",
+          "end": "2024-04-09T00:00:00-03:00"
+        },
+        "ledgerBalance": {
+          "cents": "306750",
+          "date": "2024-04-09T00:00:00-03:00"
+        },
+        "transactions": [
+          {
+            "id": "2024040601",
+            "fitid": "2024040601",
+            "type": "DEBIT",
+            "direction": "debit",
+            "cents": "-3250",
+            "postedAt": "2024-04-06T00:00:00-03:00",
+            "memo": "COMPRA CARTAO MAESTRO 06/04 PADARIA MODELO",
+            "checkNumber": "000000",
+            "category": "card-purchase",
+            "counterparty": {
+              "name": "PADARIA MODELO"
+            }
+          },
+          {
+            "id": "2024040801",
+            "fitid": "2024040801",
+            "type": "CHECK",
+            "direction": "debit",
+            "cents": "-40000",
+            "postedAt": "2024-04-08T00:00:00-03:00",
+            "memo": "CHEQUE COMPENSADO 000851",
+            "checkNumber": "000851",
+            "category": "cheque"
+          },
+          {
+            "id": "2024040901",
+            "fitid": "2024040901",
+            "type": "CREDIT",
+            "direction": "credit",
+            "cents": "150000",
+            "postedAt": "2024-04-09T00:00:00-03:00",
+            "memo": "PIX RECEBIDO JOSE EXEMPLO",
+            "checkNumber": "000000",
+            "category": "pix",
+            "counterparty": {
+              "name": "JOSE EXEMPLO"
+            }
+          }
+        ]
+      }
+    ],
+    "warningCodes": []
+  }
+}

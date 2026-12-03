@@ -44,7 +44,7 @@ to emit a fixture containing an invalid document number.
 | 19-garbage-header          | Recognizable keys, unusable values → version `unknown`                                               |
 | 20-utf16le-bom             | UTF-16LE with BOM, accented memos                                                                    |
 | 21-iso88591-c1-repair      | Declared ISO-8859-1 with a 0x85 ellipsis (C1) byte                                                   |
-| 22-amount-conventions      | Every amount format in SPEC + two known-invalid rows                                                 |
+| 22-amount-conventions      | Every amount format in SPEC + two known-invalid rows; pinned to `amountGrouping: 'heuristic'` (P2-8) |
 | 23-date-conventions        | All timezone suffixes, clamping (`20240230`) and an invalid date                                     |
 | 24-pix-enrichment-zoo      | Every category, full/masked/bare CPF and CNPJ extraction                                             |
 | 25-card-signs-installments | Card sign normalization, installments, mislabelled refund                                            |
@@ -61,5 +61,10 @@ to emit a fixture containing an invalid document number.
 | 36-missing-metadata        | Bad sign-on code, missing CURDEF and ACCTID                                                          |
 | 37-custom-timezone         | `tz: '+02:00'` applied to timezone-less datetimes                                                    |
 | 38-missing-optional-fields | Missing TRNTYPE/DTPOSTED; XFER direction from amount sign                                            |
+| 39-bb-balance-lines        | Banco do Brasil 2026 layout: `Saldo Anterior` / `Saldo do dia` rows moved to `balanceLines` (P1-3)   |
 
 The 100k-transaction performance guard lives in `../parse-performance.test.ts`.
+
+`real/` holds eight more fixtures that copy the structure of real bank exports (BB, Bradesco, Itaú,
+Caixa, Inter, Nubank account and card, Santander) with invented values. Their expected documents
+are hand-written projections checked by `../real-fixtures.test.ts`; see `real/PROVENANCE.md`.

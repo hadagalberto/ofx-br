@@ -1,0 +1,98 @@
+{
+  "notes": {
+    "account": "BANKID 1 is zero-padded to the 3-digit COMPE code 001 (README, Account.bankId); 001 is Banco do Brasil in the COMPE table.",
+    "dates": "Every date is YYYYMMDD000000[-3:BRT]: midnight at -03:00.",
+    "balanceLines": "The three rows with an empty FITID and NAME Saldo Anterior / Saldo do dia move to balanceLines (P1-3), one balance-line-moved warning each. 2500.00 - 150.00 - 1234.56 = 1115.44; 1115.44 + 300.00 - 35.00 = 1380.44.",
+    "text": "MEMO is a single space, which cleans to nothing, so only NAME is kept.",
+    "categories": "Cheque Compensado -> cheque; DARF -> tributo (P2-9); Pix - Recebido -> pix; Tarifa -> tarifa.",
+    "counterparty": "The DARF row names no payee but carries a check-digit-valid CNPJ (11.444.777/0001-61), so only the document is reported. Pix - Recebido names nobody."
+  },
+  "document": {
+    "encoding": "utf-8",
+    "serverDate": "2026-02-05T08:30:00-03:00",
+    "statements": [
+      {
+        "kind": "bank",
+        "currency": "BRL",
+        "account": {
+          "bankId": "001",
+          "bankName": "BCO DO BRASIL S.A.",
+          "branchId": "4321-0",
+          "accountId": "98765-4",
+          "accountType": "CHECKING"
+        },
+        "period": {
+          "start": "2026-02-02T00:00:00-03:00",
+          "end": "2026-02-04T00:00:00-03:00"
+        },
+        "ledgerBalance": {
+          "cents": "138044",
+          "date": "2026-02-04T00:00:00-03:00"
+        },
+        "balanceLines": [
+          {
+            "date": "2026-02-02T00:00:00-03:00",
+            "cents": "250000",
+            "label": "Saldo Anterior"
+          },
+          {
+            "date": "2026-02-03T00:00:00-03:00",
+            "cents": "111544",
+            "label": "Saldo do dia"
+          },
+          {
+            "date": "2026-02-04T00:00:00-03:00",
+            "cents": "138044",
+            "label": "Saldo do dia"
+          }
+        ],
+        "transactions": [
+          {
+            "id": "202602031",
+            "fitid": "202602031",
+            "type": "DEBIT",
+            "direction": "debit",
+            "cents": "-15000",
+            "postedAt": "2026-02-03T00:00:00-03:00",
+            "name": "Cheque Compensado",
+            "category": "cheque"
+          },
+          {
+            "id": "202602032",
+            "fitid": "202602032",
+            "type": "DEBIT",
+            "direction": "debit",
+            "cents": "-123456",
+            "postedAt": "2026-02-03T00:00:00-03:00",
+            "name": "DARF - 11.444.777/0001-61",
+            "category": "tributo",
+            "counterparty": {
+              "document": "11.444.777/0001-61"
+            }
+          },
+          {
+            "id": "202602041",
+            "fitid": "202602041",
+            "type": "CREDIT",
+            "direction": "credit",
+            "cents": "30000",
+            "postedAt": "2026-02-04T00:00:00-03:00",
+            "name": "Pix - Recebido",
+            "category": "pix"
+          },
+          {
+            "id": "202602042",
+            "fitid": "202602042",
+            "type": "DEBIT",
+            "direction": "debit",
+            "cents": "-3500",
+            "postedAt": "2026-02-04T00:00:00-03:00",
+            "name": "Tarifa Pacote de Serviços",
+            "category": "tarifa"
+          }
+        ]
+      }
+    ],
+    "warningCodes": ["balance-line-moved", "balance-line-moved", "balance-line-moved"]
+  }
+}

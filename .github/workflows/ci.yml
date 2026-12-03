@@ -28,3 +28,22 @@ jobs:
       - run: npm test
       - run: npm run test:coverage
       - run: npm run build
+
+  oracle:
+    # Differential oracle (improvement P1-6): compares ofx-br with Python
+    # ofxparse 0.21 over the repository's synthetic fixtures only.
+    name: oracle (ofxparse 0.21)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install ofxparse==0.21
+      - run: npm ci
+      - run: python scripts/oracle_ofxparse.py test/fixtures test/fixtures/real > oracle.json
+      - run: OFX_ORACLE=1 npx vitest run test/oracle.test.ts

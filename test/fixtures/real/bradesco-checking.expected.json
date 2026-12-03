@@ -1,0 +1,92 @@
+{
+  "notes": {
+    "account": "BANKID 0237 is kept verbatim and resolves through COMPE 237 (P1-2).",
+    "signOn": "DTSERVER 00000000000000 is not a date: serverDate is absent and one invalid-date warning is reported (P2-7 keeps it non-fatal).",
+    "encoding": "CHARSET:1252 -> windows-1252; byte 0xD3 is Ó in DEPÓSITO.",
+    "ids": "FITID 0001204 appears twice: the second row gets id 0001204#2 and a duplicate-fitid warning.",
+    "categories": "TRIBUTO -> tributo; PAG COBR -> boleto; DEPÓSITO -> deposito; SAQUE -> saque; TARIFA -> tarifa.",
+    "counterparty": "No memo carries a transfer keyword or a document."
+  },
+  "document": {
+    "encoding": "windows-1252",
+    "statements": [
+      {
+        "kind": "bank",
+        "currency": "BRL",
+        "account": {
+          "bankId": "0237",
+          "bankName": "BCO BRADESCO S.A.",
+          "branchId": "1234",
+          "accountId": "56789-0",
+          "accountType": "CHECKING"
+        },
+        "period": {
+          "start": "2024-01-08T12:00:00-03:00",
+          "end": "2024-01-12T12:00:00-03:00"
+        },
+        "ledgerBalance": {
+          "cents": "155745",
+          "date": "2024-01-12T12:00:00-03:00"
+        },
+        "transactions": [
+          {
+            "id": "0001201",
+            "fitid": "0001201",
+            "type": "DEBIT",
+            "direction": "debit",
+            "cents": "-48015",
+            "postedAt": "2024-01-08T12:00:00-03:00",
+            "memo": "PAGTO ELETRONICO TRIBUTO",
+            "checkNumber": "0001201",
+            "category": "tributo"
+          },
+          {
+            "id": "0001202",
+            "fitid": "0001202",
+            "type": "DEBIT",
+            "direction": "debit",
+            "cents": "-8990",
+            "postedAt": "2024-01-09T12:00:00-03:00",
+            "memo": "PAG COBR VIA BDN",
+            "checkNumber": "0001202",
+            "category": "boleto"
+          },
+          {
+            "id": "0001203",
+            "fitid": "0001203",
+            "type": "CREDIT",
+            "direction": "credit",
+            "cents": "20000",
+            "postedAt": "2024-01-10T12:00:00-03:00",
+            "memo": "DEPÓSITO EM DINHEIRO",
+            "checkNumber": "0001203",
+            "category": "deposito"
+          },
+          {
+            "id": "0001204",
+            "fitid": "0001204",
+            "type": "DEBIT",
+            "direction": "debit",
+            "cents": "-6000",
+            "postedAt": "2024-01-11T12:00:00-03:00",
+            "memo": "SAQUE 24H",
+            "checkNumber": "0001204",
+            "category": "saque"
+          },
+          {
+            "id": "0001204#2",
+            "fitid": "0001204",
+            "type": "DEBIT",
+            "direction": "debit",
+            "cents": "-1250",
+            "postedAt": "2024-01-12T12:00:00-03:00",
+            "memo": "TARIFA BANCARIA",
+            "checkNumber": "0001204",
+            "category": "tarifa"
+          }
+        ]
+      }
+    ],
+    "warningCodes": ["invalid-date", "duplicate-fitid"]
+  }
+}

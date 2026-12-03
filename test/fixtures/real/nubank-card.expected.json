@@ -1,0 +1,87 @@
+{
+  "notes": {
+    "statement": "CREDITCARDMSGSRSV1 -> kind creditcard; CCACCTFROM has no BANKID.",
+    "ids": "The purchase and its IOF share FITID 68b0-0001: the IOF row gets id 68b0-0001#2 and a duplicate-fitid warning.",
+    "amounts": "Purchases are already negative DEBIT rows, so no sign normalization happens.",
+    "installments": "Curso Online Exemplo 2/3 posted 10/09: a trailing 2/3 on a card statement that is not the posting day/month -> 2 of 3 (P2-9). Parcela 1/2 -> 1 of 2.",
+    "categories": "IOF -> iof; the merchants and the payment have no category rule."
+  },
+  "document": {
+    "encoding": "utf-8",
+    "serverDate": "2025-09-25T12:00:00-03:00",
+    "statements": [
+      {
+        "kind": "creditcard",
+        "currency": "BRL",
+        "account": {
+          "accountId": "7c1e0000-0000-4000-8000-00000000abcd"
+        },
+        "period": {
+          "start": "2025-09-01T00:00:00-03:00",
+          "end": "2025-09-25T00:00:00-03:00"
+        },
+        "ledgerBalance": {
+          "cents": "-18970",
+          "date": "2025-09-25T00:00:00-03:00"
+        },
+        "transactions": [
+          {
+            "id": "68b0-0001",
+            "fitid": "68b0-0001",
+            "type": "DEBIT",
+            "direction": "debit",
+            "cents": "-12000",
+            "postedAt": "2025-09-05T00:00:00-03:00",
+            "memo": "Loja Exemplo Internacional"
+          },
+          {
+            "id": "68b0-0001#2",
+            "fitid": "68b0-0001",
+            "type": "DEBIT",
+            "direction": "debit",
+            "cents": "-480",
+            "postedAt": "2025-09-05T00:00:00-03:00",
+            "memo": "IOF de \"Loja Exemplo Internacional\"",
+            "category": "iof"
+          },
+          {
+            "id": "68b0-0002",
+            "fitid": "68b0-0002",
+            "type": "DEBIT",
+            "direction": "debit",
+            "cents": "-3990",
+            "postedAt": "2025-09-10T00:00:00-03:00",
+            "memo": "Curso Online Exemplo 2/3",
+            "installment": {
+              "current": 2,
+              "total": 3
+            }
+          },
+          {
+            "id": "68b0-0003",
+            "fitid": "68b0-0003",
+            "type": "DEBIT",
+            "direction": "debit",
+            "cents": "-2500",
+            "postedAt": "2025-09-12T00:00:00-03:00",
+            "memo": "Loja Modelo - Parcela 1/2",
+            "installment": {
+              "current": 1,
+              "total": 2
+            }
+          },
+          {
+            "id": "68b0-0004",
+            "fitid": "68b0-0004",
+            "type": "CREDIT",
+            "direction": "credit",
+            "cents": "50000",
+            "postedAt": "2025-09-15T00:00:00-03:00",
+            "memo": "Pagamento recebido"
+          }
+        ]
+      }
+    ],
+    "warningCodes": ["duplicate-fitid"]
+  }
+}

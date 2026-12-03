@@ -1,0 +1,80 @@
+{
+  "notes": {
+    "account": "BANKID 0341 is kept verbatim and resolves through COMPE 341 (P1-2).",
+    "dates": "[-03:EST] carries an explicit -3 h offset; the EST label is ignored.",
+    "categories": "RSHOP- -> card-purchase (Redeshop debit card); REND PAGO APLIC -> rendimento; PIX -> pix; TARIFA -> tarifa (P2-9).",
+    "installments": "RSHOP-...-12/02 is a bank statement row, so the trailing pair is never an installment.",
+    "counterparty": "PIX ENVIADO is followed by the payee ANA MODELO."
+  },
+  "document": {
+    "encoding": "windows-1252",
+    "serverDate": "2024-02-16T10:00:00-03:00",
+    "statements": [
+      {
+        "kind": "bank",
+        "currency": "BRL",
+        "account": {
+          "bankId": "0341",
+          "bankName": "ITAÚ UNIBANCO S.A.",
+          "branchId": "1500",
+          "accountId": "12345-6",
+          "accountType": "CHECKING"
+        },
+        "period": {
+          "start": "2024-02-12T10:00:00-03:00",
+          "end": "2024-02-15T10:00:00-03:00"
+        },
+        "ledgerBalance": {
+          "cents": "207337",
+          "date": "2024-02-15T10:00:00-03:00"
+        },
+        "transactions": [
+          {
+            "id": "20240212001",
+            "fitid": "20240212001",
+            "type": "DEBIT",
+            "direction": "debit",
+            "cents": "-15000",
+            "postedAt": "2024-02-12T10:00:00-03:00",
+            "memo": "RSHOP-POSTO MODELO-12/02",
+            "category": "card-purchase"
+          },
+          {
+            "id": "20240213001",
+            "fitid": "20240213001",
+            "type": "CREDIT",
+            "direction": "credit",
+            "cents": "327",
+            "postedAt": "2024-02-13T10:00:00-03:00",
+            "memo": "REND PAGO APLIC AUT MAIS",
+            "category": "rendimento"
+          },
+          {
+            "id": "20240214001",
+            "fitid": "20240214001",
+            "type": "DEBIT",
+            "direction": "debit",
+            "cents": "-25000",
+            "postedAt": "2024-02-14T10:00:00-03:00",
+            "memo": "PIX ENVIADO ANA MODELO",
+            "category": "pix",
+            "counterparty": {
+              "name": "ANA MODELO"
+            }
+          },
+          {
+            "id": "20240215001",
+            "fitid": "20240215001",
+            "type": "DEBIT",
+            "direction": "debit",
+            "cents": "-2990",
+            "postedAt": "2024-02-15T10:00:00-03:00",
+            "memo": "TARIFA MENSAL",
+            "category": "tarifa"
+          }
+        ]
+      }
+    ],
+    "warningCodes": []
+  }
+}

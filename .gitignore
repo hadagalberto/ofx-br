@@ -23,3 +23,6 @@ Thumbs.db
 # scratch
 tmp/
 opencode.json
+
+# differential oracle output (scripts/oracle_ofxparse.py)
+oracle.json

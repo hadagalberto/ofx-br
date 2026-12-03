@@ -1,0 +1,104 @@
+OFXHEADER:100
+DATA:OFXSGML
+VERSION:102
+SECURITY:NONE
+ENCODING:UTF-8
+CHARSET:NONE
+COMPRESSION:NONE
+OLDFILEUID:NONE
+NEWFILEUID:NONE
+
+<OFX>
+  <SIGNONMSGSRSV1>
+    <SONRS>
+      <STATUS>
+        <CODE>0</CODE>
+        <SEVERITY>INFO</SEVERITY>
+      </STATUS>
+      <DTSERVER>20260205083000[-3:BRT]</DTSERVER>
+      <LANGUAGE>POR</LANGUAGE>
+    </SONRS>
+  </SIGNONMSGSRSV1>
+  <BANKMSGSRSV1>
+    <STMTTRNRS>
+      <TRNUID>1</TRNUID>
+      <STATUS>
+        <CODE>0</CODE>
+        <SEVERITY>INFO</SEVERITY>
+      </STATUS>
+      <STMTRS>
+        <CURDEF>BRL</CURDEF>
+        <BANKACCTFROM>
+          <BANKID>1</BANKID>
+          <BRANCHID>4321-0</BRANCHID>
+          <ACCTID>98765-4</ACCTID>
+          <ACCTTYPE>CHECKING</ACCTTYPE>
+        </BANKACCTFROM>
+        <BANKTRANLIST>
+          <DTSTART>20260202000000[-3:BRT]</DTSTART>
+          <DTEND>20260204000000[-3:BRT]</DTEND>
+        <STMTTRN>
+          <TRNTYPE>CREDIT</TRNTYPE>
+          <DTPOSTED>20260202000000[-3:BRT]</DTPOSTED>
+          <TRNAMT>2500.00</TRNAMT>
+          <FITID></FITID>
+          <NAME>Saldo Anterior</NAME>
+          <MEMO> </MEMO>
+        </STMTTRN>
+        <STMTTRN>
+          <TRNTYPE>DEBIT</TRNTYPE>
+          <DTPOSTED>20260203000000[-3:BRT]</DTPOSTED>
+          <TRNAMT>-150.00</TRNAMT>
+          <FITID>202602031</FITID>
+          <NAME>Cheque Compensado</NAME>
+          <MEMO> </MEMO>
+        </STMTTRN>
+        <STMTTRN>
+          <TRNTYPE>DEBIT</TRNTYPE>
+          <DTPOSTED>20260203000000[-3:BRT]</DTPOSTED>
+          <TRNAMT>-1234.56</TRNAMT>
+          <FITID>202602032</FITID>
+          <NAME>DARF - 11.444.777/0001-61</NAME>
+          <MEMO> </MEMO>
+        </STMTTRN>
+        <STMTTRN>
+          <TRNTYPE>CREDIT</TRNTYPE>
+          <DTPOSTED>20260203000000[-3:BRT]</DTPOSTED>
+          <TRNAMT>1115.44</TRNAMT>
+          <FITID></FITID>
+          <NAME>Saldo do dia</NAME>
+          <MEMO> </MEMO>
+        </STMTTRN>
+        <STMTTRN>
+          <TRNTYPE>CREDIT</TRNTYPE>
+          <DTPOSTED>20260204000000[-3:BRT]</DTPOSTED>
+          <TRNAMT>300.00</TRNAMT>
+          <FITID>202602041</FITID>
+          <NAME>Pix - Recebido</NAME>
+          <MEMO> </MEMO>
+        </STMTTRN>
+        <STMTTRN>
+          <TRNTYPE>DEBIT</TRNTYPE>
+          <DTPOSTED>20260204000000[-3:BRT]</DTPOSTED>
+          <TRNAMT>-35.00</TRNAMT>
+          <FITID>202602042</FITID>
+          <NAME>Tarifa Pacote de Serviços</NAME>
+          <MEMO> </MEMO>
+        </STMTTRN>
+        <STMTTRN>
+          <TRNTYPE>CREDIT</TRNTYPE>
+          <DTPOSTED>20260204000000[-3:BRT]</DTPOSTED>
+          <TRNAMT>1380.44</TRNAMT>
+          <FITID></FITID>
+          <NAME>Saldo do dia</NAME>
+          <MEMO> </MEMO>
+        </STMTTRN>
+        </BANKTRANLIST>
+        <LEDGERBAL>
+          <BALAMT>1380.44</BALAMT>
+          <DTASOF>20260204000000[-3:BRT]</DTASOF>
+        </LEDGERBAL>
+      </STMTRS>
+    </STMTTRNRS>
+  </BANKMSGSRSV1>
+</OFX>

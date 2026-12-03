@@ -291,10 +291,28 @@ implicitly with a warning, and repeated unclosed `<STMTTRN>` elements become sib
 
 ## Tests and fixtures
 
-The corpus in `test/fixtures/` contains 38 synthetic OFX files (fake names; CPF/CNPJ check digits
+The corpus in `test/fixtures/` contains 39 synthetic OFX files (fake names; CPF/CNPJ check digits
 generated and validated by `generate.mjs`) modeled after commonly observed quirks of Brazilian
 exports. Each has a complete `.expected.json` plus explicit known-valid/known-invalid assertions in
-`test/fixtures.test.ts`; see `test/fixtures/README.md` for the index. CLI tests spawn the built
+`test/fixtures.test.ts`; see `test/fixtures/README.md` for the index.
+
+`test/fixtures/real/` holds 8 fixtures that copy the **structure** of real exports from Banco do
+Brasil, Bradesco, Itaú, Caixa, Inter, Nubank (account and card) and Santander: header, encoding,
+line endings, tag style, `BANKID` format, date and amount formats, memo templates, empty or reused
+FITIDs and balance lines. Every name, document, account and amount in them is invented, and their
+expected documents were written by hand (`test/fixtures/real/PROVENANCE.md`).
+
+A differential oracle compares ofx-br with Python
+[`ofxparse`](https://pypi.org/project/ofxparse/) 0.21 over these synthetic fixtures. The CI
+`oracle` job runs it; locally:
+
+```sh
+pip install ofxparse==0.21
+python scripts/oracle_ofxparse.py test/fixtures test/fixtures/real > oracle.json
+OFX_ORACLE=1 npx vitest run test/oracle.test.ts
+```
+
+Known differences are listed with a reason in `test/oracle-divergences.json`. CLI tests spawn the built
 `dist/cli.js` as a real process. fast-check property tests cover amount parsing and the "never
 throws in lenient mode" guarantee; performance guards parse 100k transactions in under 2 seconds.
 
