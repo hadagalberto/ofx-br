@@ -364,8 +364,10 @@ npm run test:coverage # Vitest + ≥90% lines/functions/statements/branches
 npm run build         # tsup: ESM + CJS + declarations + CLI
 ```
 
-CI runs lint, format check, typecheck, tests with coverage and the build on Node 20/22/24 on both
-Ubuntu and Windows.
+CI runs lint, format check, typecheck, the test suite with coverage, the build and
+`npm audit --omit=dev --audit-level=high` on Node 20/22/24 on Ubuntu and Windows, and on Node 22 on
+macOS. Two more jobs run the `oracle` comparison and the `package` checks (publint,
+@arethetypeswrong/cli and an install smoke test of the packed tarball).
 
 ## License
 

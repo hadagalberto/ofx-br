@@ -1,8 +1,9 @@
 /**
  * Performance guard per SPEC.md: 100k transactions parsed in well under 2 s
  * in plain runs. Under coverage instrumentation the bound relaxes (the
- * profiler adds a 2-4× slowdown) — CI also runs the plain suite, where the
- * strict bound applies.
+ * profiler adds a 2-4× slowdown). CI runs only the coverage suite
+ * (improvement P3-12, 2026-12), so the strict bound is enforced by local
+ * `npm test` runs.
  */
 import { describe, expect, it } from 'vitest';
 import { parseSgml } from '../src/index.js';

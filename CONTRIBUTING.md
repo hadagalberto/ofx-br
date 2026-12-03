@@ -18,7 +18,7 @@ for local setup, conventions and review expectations. The feature contract lives
 
 ## Setup
 
-Requires Node ≥ 20 (CI runs 20, 22 and 24) and npm.
+Requires Node ≥ 20 (CI runs 20, 22 and 24 on Ubuntu and Windows, and 22 on macOS) and npm.
 
 ```sh
 git clone <your-fork> ofx-br
