@@ -475,21 +475,28 @@ const DOC_TAIL_RE = /[-\s:.|,]*(?:cpf|cnpj)[-\s:.|,]*$/;
  * operation words last; for each pattern the *last* match wins, so exports
  * that repeat the bank label in NAME and MEMO ("Pix enviado Pix enviado -
  * FULANO") still yield the person.
+ *
+ * Each regex is paired with a literal
+ * that every match contains, so a prefix whose literal is absent is skipped
+ * without running the regex (the 100k-row performance guard runs this per row).
  */
-const COUNTERPARTY_PREFIXES: readonly RegExp[] = [
-  /pix enviado(?: para| ao| a| via| por)?\b/g,
-  /pix recebido(?: de| do| da| via| por)?\b/g,
-  /ted (?:enviado(?: para)?|recebido(?: de)?|feito(?: para)?|para|ao|a|de|do|da|via)\b/g,
-  /doc (?:enviado(?: para)?|recebido(?: de)?|para|ao|a|de|do|da|via)\b/g,
-  /transferencia (?:enviada(?: para| via| por)?|recebida(?: de| via| por)?|para|ao|a|de|do|da)\b/g,
-  /pix\b/g,
-  /ted\b/g,
-  /doc\b/g,
-  /compras? (?:no |na |em |pela )?cartao\b/g,
-  /compras? (?:no|na|em|pela)\b/g,
-  /compras?\b/g,
-  /boleto(?: pago| pagamento)?\b/g,
-  /transf(?:erencia)?\b/g,
+const COUNTERPARTY_PREFIXES: readonly (readonly [string, RegExp])[] = [
+  ['pix enviado', /pix enviado(?: para| ao| a| via| por)?\b/g],
+  ['pix recebido', /pix recebido(?: de| do| da| via| por)?\b/g],
+  ['ted ', /ted (?:enviado(?: para)?|recebido(?: de)?|feito(?: para)?|para|ao|a|de|do|da|via)\b/g],
+  ['doc ', /doc (?:enviado(?: para)?|recebido(?: de)?|para|ao|a|de|do|da|via)\b/g],
+  [
+    'transferencia ',
+    /transferencia (?:enviada(?: para| via| por)?|recebida(?: de| via| por)?|para|ao|a|de|do|da)\b/g,
+  ],
+  ['pix', /pix\b/g],
+  ['ted', /ted\b/g],
+  ['doc', /doc\b/g],
+  ['compra', /compras? (?:no |na |em |pela )?cartao\b/g],
+  ['compra', /compras? (?:no|na|em|pela)\b/g],
+  ['compra', /compras?\b/g],
+  ['boleto', /boleto(?: pago| pagamento)?\b/g],
+  ['transf', /transf(?:erencia)?\b/g],
 ];
 
 /** True when any prefix keyword occurs at all — cheap gate before the scan. */
@@ -599,7 +606,10 @@ function nameFromPrefixes(
   document: DocumentMatch | undefined,
   installmentAt: number | undefined,
 ): string | undefined {
-  for (const prefix of COUNTERPARTY_PREFIXES) {
+  for (const [literal, prefix] of COUNTERPARTY_PREFIXES) {
+    if (!folded.includes(literal)) {
+      continue;
+    }
     const matches = [...folded.matchAll(prefix)];
     for (let i = matches.length - 1; i >= 0; i--) {
       const match = matches[i];
