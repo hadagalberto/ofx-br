@@ -9,7 +9,10 @@ import { parseSgml } from '../src/index.js';
 import { isCoverageRun } from './helpers.js';
 
 describe('parseSgml — performance', () => {
-  it('parses 100 000 transactions in under 2 seconds', { timeout: 20_000 }, () => {
+  it('parses 100 000 transactions in under 2 seconds', { timeout: 60_000 }, () => {
+    // The timeout covers generation plus three timed parses; it must exceed
+    // 3 × the 10 s coverage bound asserted below, or a slow Windows runner
+    // times out before the median assertion is ever reached (CI 2026-12-03).
     const parts: string[] = [];
     parts.push('<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><BANKTRANLIST>\r\n');
     for (let i = 0; i < 100_000; i++) {

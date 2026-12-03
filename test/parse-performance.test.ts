@@ -9,7 +9,10 @@ import { parse } from '../src/index.js';
 import { isCoverageRun } from './helpers.js';
 
 describe('parse — performance', () => {
-  it('maps 100 000 transactions in under 2 seconds', { timeout: 20_000 }, () => {
+  it('maps 100 000 transactions in under 2 seconds', { timeout: 60_000 }, () => {
+    // The timeout covers generation plus three timed parses; it must exceed
+    // 3 × the 10 s coverage bound asserted below, or a slow Windows runner
+    // times out before the median assertion is ever reached (CI 2026-12-03).
     const parts: string[] = [];
     parts.push(
       'OFXHEADER:100\r\nDATA:OFXSGML\r\nVERSION:102\r\nSECURITY:NONE\r\n' +
