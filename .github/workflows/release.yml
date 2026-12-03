@@ -1,0 +1,44 @@
+name: Release
+
+# Manual only (improvement P2-10). Nothing here runs on push or on a tag:
+# a maintainer starts it from the Actions tab. The default is a dry run that
+# builds, tests and packs without publishing. A real publish also needs an
+# NPM_TOKEN repository secret, which this repository does not configure.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Build, test and pack only; do not publish'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  id-token: write # npm provenance
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          registry-url: https://registry.npmjs.org
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run test:coverage
+      - run: npm run build
+      - run: npx --yes publint@0.3.25 --strict
+      - run: npx --yes @arethetypeswrong/cli@0.18.5 --pack .
+      - run: node scripts/pack-smoke.mjs
+      - name: Publish (dry run)
+        if: ${{ inputs.dry_run }}
+        run: npm publish --dry-run --ignore-scripts
+      - name: Publish
+        if: ${{ !inputs.dry_run }}
+        run: npm publish --provenance --access public --ignore-scripts
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

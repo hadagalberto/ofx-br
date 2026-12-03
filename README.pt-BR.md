@@ -26,9 +26,17 @@ MIT · [English](./README.md) · [SPEC](./SPEC.md) · [Changelog](./CHANGELOG.md
 
 ## Instalação
 
-Não publicamos no npm. Compile a partir do código-fonte (Node ≥ 20):
+Não publicamos no npm. Instale a partir do git (o script `prepare` gera o `dist/`), Node ≥ 20:
 
 ```sh
+npm install github:hadagalberto/ofx-br
+```
+
+ou compile a partir de um clone:
+
+```sh
+git clone https://github.com/hadagalberto/ofx-br.git
+cd ofx-br
 npm install
 npm run build
 ```

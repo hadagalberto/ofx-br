@@ -41,6 +41,24 @@ npm run build
 Before opening a change, all six must pass. Warnings are errors: do not silence lint, type or build
 warnings to get a green run.
 
+## Packaging
+
+- `package.json` gives each `exports` condition its own declarations: `import` uses
+  `dist/index.d.ts`, `require` uses `dist/index.d.cts`. A CommonJS consumer with
+  `moduleResolution: node16` therefore gets CJS types.
+- **No source maps.** The build sets `sourcemap: false`. The maps were 66% of `dist/`. They embed
+  the TypeScript sources, which the package does not ship. The emitted ES2022 code is not minified,
+  so stack traces stay readable without them.
+- The CI `package` job builds, then runs `npm pack --dry-run`, `publint --strict` and
+  `@arethetypeswrong/cli --pack .`. It also runs `node scripts/pack-smoke.mjs`. That script installs
+  the tarball into an empty project and checks an ESM import, a CJS `require` and
+  `node_modules/.bin/ofx-br --help`. Run the same checks locally after `npm run build`.
+- `prepare` runs the build, so installing from git (`npm install github:hadagalberto/ofx-br`)
+  produces `dist/`.
+- The package is not on npm. `.github/workflows/release.yml` runs only when started by hand from
+  the Actions tab. It defaults to a dry run. A real publish also needs an `NPM_TOKEN` secret, which
+  is not configured.
+
 ## Project layout
 
 ```

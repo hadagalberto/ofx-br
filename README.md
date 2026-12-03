@@ -25,9 +25,17 @@ MIT licensed · [Português](./README.pt-BR.md) · [SPEC](./SPEC.md) ·
 
 ## Install
 
-Not published to npm. Build from source (Node ≥ 20):
+Not published to npm. Install from git (the `prepare` script builds `dist/`), Node ≥ 20:
 
 ```sh
+npm install github:hadagalberto/ofx-br
+```
+
+or build from a clone:
+
+```sh
+git clone https://github.com/hadagalberto/ofx-br.git
+cd ofx-br
 npm install
 npm run build
 ```

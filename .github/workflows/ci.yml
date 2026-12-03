@@ -47,3 +47,20 @@ jobs:
       - run: npm ci
       - run: python scripts/oracle_ofxparse.py test/fixtures test/fixtures/real > oracle.json
       - run: OFX_ORACLE=1 npx vitest run test/oracle.test.ts
+
+  package:
+    # Packaging gate (improvement P2-10): the tarball a consumer would get.
+    name: package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm pack --ignore-scripts --dry-run
+      - run: npx --yes publint@0.3.25 --strict
+      - run: npx --yes @arethetypeswrong/cli@0.18.5 --pack .
+      - run: node scripts/pack-smoke.mjs

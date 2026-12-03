@@ -5,6 +5,14 @@
   "type": "module",
   "license": "MIT",
   "author": "Hadagalberto Junior",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hadagalberto/ofx-br.git"
+  },
+  "homepage": "https://github.com/hadagalberto/ofx-br#readme",
+  "bugs": {
+    "url": "https://github.com/hadagalberto/ofx-br/issues"
+  },
   "engines": {
     "node": ">=20"
   },
@@ -13,9 +21,14 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js",
-      "require": "./dist/index.cjs"
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
     },
     "./package.json": "./package.json"
   },
@@ -38,7 +51,8 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "prepare": "npm run build"
   },
   "keywords": [
     "ofx",

@@ -7,9 +7,17 @@ import { fileURLToPath } from 'node:url';
 
 export default defineConfig(
   {
-    // `tmp/` is scratch (gitignored); the fixture generator is a standalone
-    // Node script, not part of the TypeScript project service.
-    ignores: ['dist/', 'coverage/', 'node_modules/', 'tmp/', 'test/fixtures/generate.mjs'],
+    // `tmp/` is scratch (gitignored); the fixture generator and the packaging
+    // smoke test are standalone Node scripts, not part of the TypeScript
+    // project service.
+    ignores: [
+      'dist/',
+      'coverage/',
+      'node_modules/',
+      'tmp/',
+      'test/fixtures/generate.mjs',
+      'scripts/*.mjs',
+    ],
   },
   eslint.configs.recommended,
   ...tseslint.configs.strictTypeChecked,
