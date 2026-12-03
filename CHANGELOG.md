@@ -7,6 +7,63 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12 improvements
+
+See [docs/IMPROVEMENTS-2026-12.md](docs/IMPROVEMENTS-2026-12.md) for the item-by-item status.
+
+#### Breaking
+
+- `strict: true` (CLI `--strict`) now throws only on problems of severity `error`. Every warning
+  code has a severity in the new `WARNING_SEVERITY` table. `strict: 'all'` (CLI `--strict=all`)
+  keeps the old "throw on anything" behaviour.
+- A single amount separator is now always the decimal point (`10.500` is R$ 10,50, not
+  R$ 10.500,00), as OFX and the Python parsers read it. Values with more than 2 decimals warn
+  `amount-precision-lost`. `amountGrouping: 'heuristic'` restores the old reading.
+- Banco do Brasil balance lines (FITID-less `Saldo Anterior` / `Saldo do dia` rows) move from
+  `transactions` to `statement.balanceLines`, each with a `balance-line-moved` warning.
+  `keepBalanceLines: true` (CLI `--keep-balance-lines`) keeps them as transactions.
+- `StatementKind` gains `'investment'`.
+- The build no longer emits source maps.
+
+#### Added
+
+- Unsupported message sets (investment, bill pay, …) are reported as `unsupported-message-set`
+  instead of vanishing. The CLI exits 1 on a file that yields no statement and has such a warning,
+  unless `--allow-empty` is given.
+- Categories `tributo`, `cheque`, `deposito` and `convenio`. `boleto`, `card-purchase` and
+  `rendimento` match more memo templates. Card statements read a trailing `N/M` as an installment.
+- `summarize(document)`, `parseBlob(blob)` and `toOfx(document, { version: '102' | '220' })`.
+- `includeInvestments: true` maps `INVSTMTMSGSRSV1` statements: cash movements in `transactions`
+  and buys, sells and income in the new `trades` array.
+- 8 fixtures in `test/fixtures/real/` that copy the structure of real exports from 7 banks, with
+  invented values and hand-written expected documents.
+- A differential oracle against Python `ofxparse` 0.21 (`scripts/oracle_ofxparse.py`,
+  `test/oracle.test.ts`) and a CI `oracle` job.
+- A CI `package` job: `publint --strict`, `@arethetypeswrong/cli`, and an install smoke test of
+  the packed tarball (`scripts/pack-smoke.mjs`). There is also a manual, dry-run-by-default release
+  workflow.
+- `repository`, `homepage` and `bugs` in `package.json`. A `prepare` script lets
+  `npm install github:hadagalberto/ofx-br` build `dist/`.
+- CI runs on macOS (Node 22) and runs `npm audit --omit=dev --audit-level=high`. Dependabot is
+  configured for npm and GitHub Actions.
+
+#### Fixed
+
+- `--dedupe` / `--merge` no longer drop distinct rows. A row matches only on account + FITID +
+  amount + date, or, without a FITID, on account + date + amount + description. Repeats inside one
+  file are kept and flagged `possible-duplicate`.
+- 4-digit zero-padded BANKIDs (`0341`, `0237`, `0104`, `0260`) resolve to a bank name. The
+  emitted `bankId` is kept verbatim.
+- Counterparties of Nubank dash-separated memos, `TRANSF.P/` / `TRANSF.DE` and
+  `COMPRA CARTAO <brand> <dd/mm> <merchant>`:
+  - no bank segments, connectors, card brands or dates in names;
+  - masked CPF/CNPJ documents are normalized to `*`.
+- CommonJS consumers with `moduleResolution: node16` get CJS types (`exports` conditions now
+  carry their own `types`).
+- The counterparty scan skips prefix regexes whose keyword is absent, which keeps the 100k-row
+  performance guard well under its bound.
+- The dev-tree `cross-spawn` advisory is cleared (lockfile update to 7.1.2).
+
 ### Added
 
 - Full `ofx-br` CLI per SPEC.md: `--format json|csv|ndjson`, `--out`, `--strict`, `--tz`,
