@@ -73,10 +73,12 @@ export type EnrichWarningSink = (warning: EnrichWarning) => void;
 // ------------------------------------------------------------------- folding
 
 /**
- * Folds a memo for keyword matching: ASCII upper → lower and Latin-1
- * accents → base letters ('Ã'→'a', 'Ç'→'c'). Strictly one output character
- * per input character, so match offsets translate back into the source
- * string and captured names can be sliced from the original text.
+ * Folds a memo for keyword matching: ASCII upper → lower, Latin-1
+ * accents → base letters ('Ã'→'a', 'Ç'→'c') and the bullet mask character
+ * `•` (U+2022, used by Nubank in `•••.123.456-••`) → `*`. Strictly one output
+ * character per input character, so match offsets translate back into the
+ * source string and captured names can be sliced from the original text.
+ * Documents are read from the folded text, so masks always come out as `*`.
  */
 function foldPtBr(text: string): string {
   const length = text.length;
@@ -132,6 +134,8 @@ function foldFrom(text: string, from: number): string {
       out += String.fromCharCode(code + 0x20);
     } else if (code >= 0xc0 && code <= 0xff) {
       out += HIGH_FOLD[code] ?? String.fromCharCode(code);
+    } else if (code === 0x2022) {
+      out += '*'; // bullet mask → asterisk mask
     } else {
       out += text.charAt(i);
     }
@@ -384,6 +388,9 @@ const LEADING_NOISE = new Set([
   'parcelamento',
   'via',
   'por',
+  'pelo',
+  // Caixa writes the connector glued to a slash ("TRANSF.P/ FULANO").
+  'p/',
   'para',
   'de',
   'do',
@@ -399,6 +406,17 @@ const LEADING_NOISE = new Set([
   'propria',
   'proprias',
 ]);
+
+/**
+ * Card brands Santander-style card memos put between the operation and the
+ * merchant ("COMPRA CARTAO MAESTRO 06/04 MERCHANT"). They are never part of
+ * the merchant name. "VISA" is handled separately: only "VISA ELECTRON" is
+ * stripped.
+ */
+const CARD_BRANDS: ReadonlySet<string> = new Set(['maestro', 'mastercard', 'electron']);
+
+/** A leading `dd/mm` or `dd/mm/yy[yy]` token: a posting date, never part of a name. */
+const LEADING_DATE_RE = /^\d{1,2}\/\d{1,2}(?:\/\d{2,4})?$/;
 
 /**
  * Categories that never carry a counterparty: fees, interest and cash
@@ -496,11 +514,23 @@ function cleanCandidate(raw: string): string | undefined {
     // Keywords can carry punctuation ("enviado:", "DES:"): compare the bare
     // word so prefixes are stripped case- and punctuation-insensitively.
     const bare = word.replace(/[-:.|,]+$/, '');
-    if (word === '' || !LEADING_NOISE.has(bare)) {
+    let skip = 0;
+    if (LEADING_NOISE.has(bare) || CARD_BRANDS.has(bare) || LEADING_DATE_RE.test(bare)) {
+      skip = 1;
+    } else if (bare === 'visa') {
+      // Only the "VISA ELECTRON" brand pair is a brand for sure; a lone "VISA"
+      // may begin a merchant name.
+      const next = spaceAt === -1 ? '' : folded.slice(spaceAt + 1).split(' ', 1)[0];
+      skip = next === 'electron' ? 2 : 0;
+    }
+    if (word === '' || skip === 0) {
       break;
     }
-    text = spaceAt === -1 ? '' : text.slice(spaceAt + 1);
-    folded = spaceAt === -1 ? '' : folded.slice(spaceAt + 1);
+    for (let i = 0; i < skip; i++) {
+      const at = folded.indexOf(' ');
+      text = at === -1 ? '' : text.slice(at + 1);
+      folded = at === -1 ? '' : folded.slice(at + 1);
+    }
   }
   text = stripTrailingDate(text).replace(NAME_EDGE_RE, '');
   folded = foldPtBr(text);
@@ -558,6 +588,52 @@ function nameFromPrefixes(
   return undefined;
 }
 
+/**
+ * Operation segment of the dash-separated Nubank template (folded):
+ * "Transferência enviada pelo Pix", "Transferência Recebida", "Pix enviado".
+ */
+const DASH_OPERATION_RE =
+  /^(?:transferencia (?:enviada|recebida)(?: pelo pix)?|pix (?:enviado|recebido))$/;
+
+/** A whole segment that is a CPF or CNPJ: punctuated (digits or `*` masks) or bare digits. */
+const DOCUMENT_SEGMENT_RE =
+  /^(?:[\d*]{3}\.[\d*]{3}\.[\d*]{3}-[\d*]{2}|[\d*]{2}\.[\d*]{3}\.[\d*]{3}\/[\d*]{4}-[\d*]{2}|\d{11}|\d{14})$/;
+
+/**
+ * The dash-separated template Nubank account exports use (improvement P1-4):
+ * `<operation> - <name> - <CPF/CNPJ> - <bank> [(<code>)] [Agência: n Conta: n]`.
+ * Segment 1 must be a known transfer operation and segment 3 a document
+ * (masked or not); otherwise this returns `undefined` and the general rules
+ * run. The bank segments are never part of the name, and a fully masked
+ * document (`***.***.***-**`) identifies nobody and is omitted.
+ */
+function dashSeparatedCounterparty(description: string, folded: string): Counterparty | undefined {
+  const segments = folded.split(' - ');
+  const operation = segments[0];
+  const nameSegment = segments[1];
+  const documentSegment = segments[2];
+  if (operation === undefined || nameSegment === undefined || documentSegment === undefined) {
+    return undefined;
+  }
+  if (!DASH_OPERATION_RE.test(operation.trim())) {
+    return undefined;
+  }
+  const document = documentSegment.trim();
+  if (!DOCUMENT_SEGMENT_RE.test(document)) {
+    return undefined;
+  }
+  const nameStart = operation.length + 3;
+  const name = cleanCandidate(description.slice(nameStart, nameStart + nameSegment.length));
+  if (name === undefined) {
+    return undefined;
+  }
+  const counterparty: Counterparty = { name };
+  if (/\d/.test(document)) {
+    counterparty.document = document;
+  }
+  return counterparty;
+}
+
 /** Counterparty for one memo (folded) + optional `NAME` leaf + statement kind. */
 function counterpartyOf(
   description: string,
@@ -568,6 +644,12 @@ function counterpartyOf(
 ): Counterparty | undefined {
   if (folded === '' || (category !== undefined && NO_COUNTERPARTY_CATEGORIES.has(category))) {
     return undefined;
+  }
+  if (folded.includes(' - ')) {
+    const dashed = dashSeparatedCounterparty(description, folded);
+    if (dashed !== undefined) {
+      return dashed;
+    }
   }
   // Documents need dots (shaped forms) or a keyword (bare forms).
   const document =

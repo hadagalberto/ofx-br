@@ -38,7 +38,12 @@ export type PixCategory =
 /** Counterparty extracted from memo patterns (`name`, CPF/CNPJ `document`). */
 export interface Counterparty {
   name?: string;
-  /** CPF/CNPJ when detectable, including masked forms (`***.123.456-**`). */
+  /**
+   * CPF/CNPJ when detectable, including masked forms (`***.123.456-**`).
+   * Mask characters are normalized to `*`: Nubank's `•••.123.456-••` (U+2022
+   * bullets) is reported as `***.123.456-**`. A fully masked document
+   * (`***.***.***-**`) carries no information and is omitted.
+   */
   document?: string;
 }
 
