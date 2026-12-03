@@ -71,7 +71,7 @@ type Money = { cents: bigint; currency: string; }  // never floats; also expose 
 
 `ofx-br <files...> [--format json|csv|ndjson] [--out file] [--strict] [--tz -03:00] [--merge] [--dedupe] [--quiet]`
 - CSV: RFC 4180, `;` delimiter option and pt-BR number format option (`--locale pt-BR`), UTF-8 BOM option for Excel.
-- `--merge` combines multiple files and dedupes overlapping periods by (account, fitid|hash).
+- `--merge` combines multiple files and dedupes overlapping periods. Within one file no row is dropped (repeats warn `possible-duplicate`); across files rows match on (account, emitted FITID, amount, posted date), or (account, posted date, amount, description) without a FITID, as a multiset union (max(N, M) copies kept). `--dedupe` applies the same rule without merging documents.
 - Exit codes: 0 ok, 1 parse errors (strict), 2 usage. Warnings to stderr unless `--quiet`.
 
 ## Test corpus (required)

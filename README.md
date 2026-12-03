@@ -48,8 +48,8 @@ node dist/cli.js <files...> [--format json|csv|ndjson] [--out file] [--strict] [
 | `--out FILE`    | Write to `FILE` instead of stdout.                                                                                         |
 | `--strict`      | Throw on the first problem instead of collecting warnings.                                                                 |
 | `--tz OFFSET`   | Offset used for dates that carry none (default `-03:00`, e.g. `--tz +02:00`).                                              |
-| `--merge`       | Combine all files into one document, grouping statements by account and deduplicating by account + FITID/hash.             |
-| `--dedupe`      | Drop repeated transactions by account + FITID/hash (implied by `--merge`).                                                 |
+| `--merge`       | Combine all files into one document, one statement per account; implies `--dedupe`.                                        |
+| `--dedupe`      | Drop rows that an earlier file already lists (see "Output details"). Rows inside one file are never dropped.               |
 | `--quiet`       | Do not print warnings to stderr.                                                                                           |
 | `--locale LOC`  | CSV amount format: `en` → `-1234.56`; `pt-BR` → `-1.234,56`.                                                               |
 | `--delimiter C` | CSV field separator (default `,`); use `--delimiter ';'` for pt-BR spreadsheets.                                           |
@@ -85,9 +85,13 @@ usage error. Warnings are printed to stderr with a stable code and, when availab
 - CSV is RFC 4180: quoted fields where needed, doubled quotes, CRLF line endings. Columns (in
   order): `kind,currency,bankId,bankName,branchId,accountId,accountType,periodStart,periodEnd,id,fitid,type,direction,amount,postedAt,userDate,description,name,memo,checkNumber,refNumber,category,counterpartyName,counterpartyDocument,installmentCurrent,installmentTotal`
   (also exported as `CSV_COLUMNS`).
-- `--merge` keeps both duplicate FITIDs from a single statement as distinct rows; dropping only
-  the same account + FITID/hash across files. Every drop emits a `duplicate-transaction-dropped`
-  warning.
+- `--dedupe` and `--merge` never drop a row inside one file: a file lists each movement once. An
+  identical repeat inside one file is kept and gets a `possible-duplicate` warning.
+- Across files, a row matches an earlier one on the same account when the emitted FITID, the exact
+  amount and the posted date all agree. A row without a FITID matches on posted date, amount and
+  description. The FITID alone is never enough, because banks reuse it for unrelated rows.
+- Matching is a multiset union: a row listed N times in one file and M times in another is kept
+  max(N, M) times. Every drop emits a `duplicate-transaction-dropped` warning.
 - `tsup` preserves the executable shebang, so `./dist/cli.js` works after `npm run build` on
   POSIX; `npm exec ofx-br -- …` works after linking the package locally.
 

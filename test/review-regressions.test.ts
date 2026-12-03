@@ -141,12 +141,17 @@ describe('review finding 1 — CLI dedupe/merge must not drop distinct transacti
     ]);
   });
 
-  it('--dedupe still drops a genuinely identical row (same account, date, amount, memo)', () => {
+  it('--dedupe keeps a genuinely identical row within one file and flags it', () => {
+    // Corrected by improvement P1-1 (2026-12): this test used to expect the
+    // second row to be dropped. A single file lists each movement once, so a
+    // repeat inside one file is kept and only flagged (`possible-duplicate`);
+    // dropping is reserved for rows an earlier file already lists.
     const row: TestRow = { fitid: 'X', date: '20240105', amount: '-10.00', memo: 'MERCADO' };
     const io = fakeIO({ 'dup.ofx': utf8Bytes(bankOfx([row, row])) });
     expect(runCli(['dup.ofx', '--dedupe'], io)).toBe(0);
-    expect(cliRows(io)).toHaveLength(1);
-    expect(io.stderrText).toContain('[duplicate-transaction-dropped]');
+    expect(cliRows(io)).toHaveLength(2);
+    expect(io.stderrText.split('[possible-duplicate]')).toHaveLength(2); // exactly one
+    expect(io.stderrText).not.toContain('[duplicate-transaction-dropped]');
   });
 });
 

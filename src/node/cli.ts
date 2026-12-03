@@ -55,8 +55,11 @@ Options:
   --strict       Throw on the first problem instead of collecting warnings.
   --tz OFFSET    Default offset for dates without one (default -03:00);
                  decimals such as +5.5 mean +05:30. Invalid values exit 2.
-  --merge        Combine all files into one document and dedupe by account + FITID/hash.
-  --dedupe       Drop repeated transactions by account + FITID/hash (also implied by --merge).
+  --merge        Combine all files into one document per account (implies --dedupe).
+  --dedupe       Drop rows an earlier file already lists (account + FITID + amount +
+                 date; account + date + amount + description without a FITID).
+                 Rows inside one file are never dropped; repeats get a
+                 possible-duplicate warning.
   --quiet        Do not print warnings to stderr.
   --locale LOC   CSV amount format: en (-1234.56, default) or pt-BR (-1.234,56).
   --delimiter C  CSV field separator (default ','); e.g. --delimiter ';'.
@@ -304,24 +307,26 @@ function accountKey(statement: Statement): string {
 }
 
 /**
- * Dedupe key for `--dedupe`/`--merge`: account + posted date + exact amount +
- * memo (NAME/MEMO description).
+ * Match key for `--dedupe`/`--merge` (improvement P1-1, 2026-12).
  *
- * A raw FITID alone is NOT a key: Brazilian exporters routinely reuse it for
- * unrelated rows ("MERCADO -10" and "FARMACIA -99" both carrying FITID 000),
- * and month files restart their sequences at 1, which made `--merge` drop
- * every February row. Date + amount + memo makes genuinely identical rows
- * collide while distinct movements survive. The description already includes
- * the memo; keeping it here also separates same-day, same-amount purchases at
- * different merchants.
+ * - A row with an emitted FITID matches on account + FITID + exact amount +
+ *   posted date. The FITID alone is not enough: Brazilian exporters reuse it
+ *   for unrelated rows (two cheques, a purchase and its IOF, month files that
+ *   restart at 1), so the amount and date must agree too.
+ * - A row without a FITID matches on account + posted date + exact amount +
+ *   description.
+ *
+ * The emitted `transaction.fitid` is used, never the `#2`-suffixed `id`.
+ * Content alone is not a key either: two same-day, same-amount rides with the
+ * same memo but different FITIDs are two real transactions.
  */
 function transactionKey(statement: Statement, transaction: Transaction): string {
-  return [
-    accountKey(statement),
-    transaction.postedAt,
-    transaction.amount.cents.toString(),
-    transaction.description,
-  ].join('|');
+  const account = accountKey(statement);
+  const cents = transaction.amount.cents.toString();
+  if (transaction.fitid !== undefined) {
+    return ['fitid', account, transaction.fitid, cents, transaction.postedAt].join('|');
+  }
+  return ['content', account, transaction.postedAt, cents, transaction.description].join('|');
 }
 
 function duplicateWarning(file: string, id: string): WarningEntry {
@@ -329,47 +334,78 @@ function duplicateWarning(file: string, id: string): WarningEntry {
     file,
     warning: {
       code: 'duplicate-transaction-dropped',
-      message: `Duplicate transaction '${id}' dropped`,
+      message: `Duplicate transaction '${id}' dropped: an earlier file already lists it`,
     },
   };
 }
 
-/** Drops repeated (account, FITID/hash) transactions within one file. */
-function dedupeFile(parsed: ParsedFile): TransformResult {
-  const seen = new Set<string>();
-  const warnings: WarningEntry[] = [];
-  const statements: Statement[] = [];
-
-  for (const statement of parsed.document.statements) {
-    const transactions: Transaction[] = [];
-    for (const transaction of statement.transactions) {
-      const key = transactionKey(statement, transaction);
-      if (seen.has(key)) {
-        warnings.push(duplicateWarning(parsed.file, transaction.id));
-        continue;
-      }
-      seen.add(key);
-      transactions.push(transaction);
-    }
-    statements.push({ ...statement, transactions });
-  }
-
-  if (warnings.length === 0) {
-    return { files: [parsed], warnings };
-  }
+function possibleDuplicateWarning(file: string, id: string): WarningEntry {
   return {
-    files: [
-      {
-        file: parsed.file,
-        document: {
-          ...parsed.document,
-          statements,
-          warnings: [...parsed.document.warnings, ...warnings.map((entry) => entry.warning)],
-        },
-      },
-    ],
-    warnings,
+    file,
+    warning: {
+      code: 'possible-duplicate',
+      message:
+        `Transaction '${id}' repeats an earlier row of the same file (same account, ` +
+        `FITID or description, amount and date); it was kept, because a file lists each ` +
+        `movement once`,
+    },
   };
+}
+
+/**
+ * Multiset-union dedupe across files, in file order. Within one file nothing
+ * is dropped: the k-th copy of a key (k ≥ 2) only gets a
+ * `possible-duplicate` warning. Across files the k-th copy of a key in a file
+ * is dropped when earlier files already kept at least k copies, so a key that
+ * appears N times in file A and M times in file B is kept max(N, M) times.
+ */
+function dedupeFiles(files: readonly ParsedFile[]): TransformResult {
+  /** Copies of each key kept so far, across all earlier files. */
+  const kept = new Map<string, number>();
+  const result: TransformResult = { files: [], warnings: [] };
+
+  for (const parsed of files) {
+    /** Copies of each key seen in this file so far. */
+    const inFile = new Map<string, number>();
+    const fileWarnings: WarningEntry[] = [];
+    const statements: Statement[] = [];
+    for (const statement of parsed.document.statements) {
+      const transactions: Transaction[] = [];
+      for (const transaction of statement.transactions) {
+        const key = transactionKey(statement, transaction);
+        const occurrence = (inFile.get(key) ?? 0) + 1;
+        inFile.set(key, occurrence);
+        if (occurrence >= 2) {
+          fileWarnings.push(possibleDuplicateWarning(parsed.file, transaction.id));
+        }
+        const alreadyKept = kept.get(key) ?? 0;
+        if (occurrence <= alreadyKept) {
+          fileWarnings.push(duplicateWarning(parsed.file, transaction.id));
+          continue;
+        }
+        kept.set(key, alreadyKept + 1);
+        transactions.push(transaction);
+      }
+      statements.push({ ...statement, transactions });
+    }
+    result.warnings.push(...fileWarnings);
+    result.files.push(
+      fileWarnings.length === 0
+        ? parsed
+        : {
+            file: parsed.file,
+            document: {
+              ...parsed.document,
+              statements,
+              warnings: [
+                ...parsed.document.warnings,
+                ...fileWarnings.map((entry) => entry.warning),
+              ],
+            },
+          },
+    );
+  }
+  return result;
 }
 
 /** Picks the balance attached to the statement with the latest period end. */
@@ -420,20 +456,9 @@ function mergeGroup(group: readonly Statement[]): Statement {
   };
 }
 
-/** Combines all files into one document, deduping overlapping periods. */
+/** Combines all files into one document; overlapping periods are deduped by {@linkcode dedupeFiles}. */
 function mergeFiles(files: readonly ParsedFile[]): TransformResult {
-  const warnings: WarningEntry[] = [];
-  const deduped: ParsedFile[] = [];
-  for (const parsed of files) {
-    const result = dedupeFile(parsed);
-    deduped.push(...result.files);
-    warnings.push(...result.warnings);
-  }
-
-  const first = deduped[0];
-  if (first === undefined) {
-    return { files: [], warnings };
-  }
+  const { files: deduped, warnings } = dedupeFiles(files);
 
   const groups = new Map<string, Statement[]>();
   for (const parsed of deduped) {
@@ -447,22 +472,9 @@ function mergeFiles(files: readonly ParsedFile[]): TransformResult {
       }
     }
   }
-
-  const seen = new Set<string>();
   const statements: Statement[] = [];
   for (const group of groups.values()) {
-    const merged = mergeGroup(group);
-    const transactions: Transaction[] = [];
-    for (const transaction of merged.transactions) {
-      const key = transactionKey(merged, transaction);
-      if (seen.has(key)) {
-        warnings.push(duplicateWarning('<merged>', transaction.id));
-        continue;
-      }
-      seen.add(key);
-      transactions.push(transaction);
-    }
-    statements.push({ ...merged, transactions });
+    statements.push(mergeGroup(group));
   }
 
   const header: Record<string, string> = {};
@@ -480,9 +492,6 @@ function mergeFiles(files: readonly ParsedFile[]): TransformResult {
     }
     signOn ??= parsed.document.signOn;
     allWarnings.push(...parsed.document.warnings);
-  }
-  for (const entry of warnings) {
-    allWarnings.push(entry.warning);
   }
 
   return {
@@ -584,7 +593,7 @@ export function runCli(argv: readonly string[], io: CliIO): number {
 
   let transformed = files;
   if (args.merge || args.dedupe) {
-    const result = args.merge ? mergeFiles(files) : dedupeAll(files);
+    const result = args.merge ? mergeFiles(files) : dedupeFiles(files);
     transformed = result.files;
     warningLog.push(...result.warnings);
   }
@@ -615,15 +624,4 @@ export function runCli(argv: readonly string[], io: CliIO): number {
   }
 
   return failed ? 1 : 0;
-}
-
-/** Applies `--dedupe` to every file independently. */
-function dedupeAll(files: readonly ParsedFile[]): TransformResult {
-  const result: TransformResult = { files: [], warnings: [] };
-  for (const parsed of files) {
-    const deduped = dedupeFile(parsed);
-    result.files.push(...deduped.files);
-    result.warnings.push(...deduped.warnings);
-  }
-  return result;
 }

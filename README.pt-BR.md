@@ -48,8 +48,8 @@ node dist/cli.js <arquivos...> [--format json|csv|ndjson] [--out arquivo] [--str
 | `--out ARQUIVO` | Escreve em `ARQUIVO` em vez da saída padrão.                                                                               |
 | `--strict`      | Lança erro no primeiro problema em vez de acumular avisos.                                                                 |
 | `--tz OFFSET`   | Fuso aplicado a datas sem fuso explícito (padrão `-03:00`; ex.: `--tz +02:00`).                                            |
-| `--merge`       | Combina todos os arquivos em um documento, agrupando extratos por conta e removendo duplicatas por conta + FITID/hash.     |
-| `--dedupe`      | Remove transações repetidas por conta + FITID/hash (implícito em `--merge`).                                               |
+| `--merge`       | Combina todos os arquivos em um documento, com um extrato por conta; implica `--dedupe`.                                   |
+| `--dedupe`      | Remove linhas que um arquivo anterior já lista (veja "Detalhes da saída"). Nunca remove linhas dentro de um arquivo.       |
 | `--quiet`       | Não imprime avisos no stderr.                                                                                              |
 | `--locale LOC`  | Formato de valor no CSV: `en` → `-1234.56`; `pt-BR` → `-1.234,56`.                                                         |
 | `--delimiter C` | Separador de campos do CSV (padrão `,`); use `--delimiter ';'` para planilhas pt-BR.                                       |
@@ -86,9 +86,14 @@ linha/coluna; `--quiet` os suprime.
   Colunas, nesta ordem:
   `kind,currency,bankId,bankName,branchId,accountId,accountType,periodStart,periodEnd,id,fitid,type,direction,amount,postedAt,userDate,description,name,memo,checkNumber,refNumber,category,counterpartyName,counterpartyDocument,installmentCurrent,installmentTotal`
   (também exportadas como `CSV_COLUMNS`).
-- `--merge` preserva FITIDs repetidos dentro de um mesmo extrato como linhas distintas; remove
-  apenas a mesma conta + FITID/hash entre arquivos. Cada remoção gera o aviso
-  `duplicate-transaction-dropped`.
+- `--dedupe` e `--merge` nunca removem uma linha dentro de um arquivo: um arquivo lista cada
+  movimento uma vez. Uma repetição idêntica no mesmo arquivo é mantida e recebe o aviso
+  `possible-duplicate`.
+- Entre arquivos, uma linha casa com outra anterior da mesma conta quando o FITID emitido, o valor
+  exato e a data de lançamento coincidem. Sem FITID, casam data, valor e descrição. O FITID sozinho
+  nunca basta, porque os bancos o reutilizam em linhas diferentes.
+- O casamento é uma união de multiconjuntos: uma linha listada N vezes em um arquivo e M vezes em
+  outro é mantida max(N, M) vezes. Cada remoção gera o aviso `duplicate-transaction-dropped`.
 - O `tsup` preserva o shebang executável, então `./dist/cli.js` funciona após `npm run build` em
   POSIX.
 
