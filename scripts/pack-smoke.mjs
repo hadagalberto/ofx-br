@@ -31,9 +31,18 @@ function check(label, actual, expected) {
 }
 
 try {
-  const packed = JSON.parse(
-    run('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', work], root),
+  // Some npm versions still run `prepare` (the build) during `npm pack` and
+  // print its log on stdout before the JSON: parse from the JSON array on.
+  const packOutput = run(
+    'npm',
+    ['pack', '--json', '--ignore-scripts', '--pack-destination', work],
+    root,
   );
+  const jsonStart = packOutput.search(/^\[/m);
+  if (jsonStart === -1) {
+    throw new Error(`npm pack printed no JSON: ${packOutput}`);
+  }
+  const packed = JSON.parse(packOutput.slice(jsonStart));
   const tarball = join(work, packed[0].filename);
   const files = packed[0].files.map((file) => file.path);
   if (files.some((file) => file.endsWith('.map'))) {
