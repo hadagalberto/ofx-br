@@ -792,12 +792,16 @@ describe('parse — strict mode', () => {
     expect(error.column).toBe(1);
   });
 
-  it('throws on a duplicate FITID', () => {
+  it("throws on a duplicate FITID with strict: 'all'", () => {
+    // Corrected by improvement P2-7 (2026-12): a reused FITID is a harmless
+    // repair (both rows are kept, ids made unique), so `strict: true` no
+    // longer throws on it; `strict: 'all'` keeps the old behaviour tested here.
     const docText = `${MIN_HEADER}${bankBody([
       stmttrn({ TRNTYPE: 'DEBIT', DTPOSTED: '20240101', TRNAMT: '-1.00', FITID: 'same' }),
       stmttrn({ TRNTYPE: 'DEBIT', DTPOSTED: '20240102', TRNAMT: '-2.00', FITID: 'same' }),
     ])}`;
-    const error = strictError(docText);
+    expect(() => parse(docText, options)).not.toThrow();
+    const error = strictError(docText, { strict: 'all' });
     expect(error.code).toBe('duplicate-fitid');
     expect(error.line).toBe(20); // second block starts 6 lines after the first
     expect(error.column).toBe(1);

@@ -15,11 +15,19 @@ import type { OfxDocument } from './model.js';
 import { parseSgml } from './sgml/tree.js';
 import { parseTimeZoneOffset } from './datetime.js';
 import type { ParseWarning } from './types.js';
+import { strictPolicy } from './warnings.js';
 
 /** Options for {@linkcode parse} and {@linkcode parseBuffer}. */
 export interface ParseOptions {
-  /** Throw `OfxParseError` on the first problem (header, tree or mapping) instead of collecting warnings. */
-  strict?: boolean;
+  /**
+   * `true`: throw `OfxParseError` on the first problem of severity `error`
+   * (see {@linkcode WARNING_SEVERITY}): data that reaches the output may be
+   * wrong or missing. Harmless repairs (an invalid `DTSERVER`, an empty or
+   * reused FITID) stay warnings. `'all'`: throw on the first header, tree or
+   * mapping problem of any severity (the behaviour before 2026-12).
+   * Byte-level decoding repairs and an invalid `tz` option never throw.
+   */
+  strict?: boolean | 'all';
   /**
    * Timezone applied to date/time values that carry no `[offset]` suffix.
    * Accepts `'-03:00'`, `'-3'`, `'3'`, `'+05:30'`. Default: `'-03:00'`
@@ -84,17 +92,18 @@ function resolveDefaultOffset(tz: string | undefined): ResolvedOffset {
  */
 export function parse(text: string, options: ParseOptions = {}): OfxDocument {
   const offset = resolveDefaultOffset(options.tz);
+  const strict = strictPolicy(options.strict);
 
-  const header = parseOfxHeader(text, { strict: options.strict });
+  const header = parseOfxHeader(text, { strict });
   const body = parseSgml(text, {
     startOffset: header.endOffset,
     flavor: header.version === '2' ? 'xml' : 'sgml',
-    strict: options.strict,
+    strict,
   });
   const mapped = mapDocument(body.root, {
     text,
     defaultOffsetMinutes: offset.minutes,
-    strict: options.strict,
+    strict,
     verifyBalance: options.verifyBalance,
     keepBalanceLines: options.keepBalanceLines,
   });

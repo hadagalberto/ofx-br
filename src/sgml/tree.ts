@@ -41,6 +41,8 @@ import { OfxParseError } from '../errors.js';
 import { offsetToLineColumn } from '../text.js';
 import { tryDecodeEntity } from './entities.js';
 import type { ParseWarning } from '../types.js';
+import { stagePolicy, WARNING_SEVERITY } from '../warnings.js';
+import type { StrictPolicy, WarningSeverity } from '../warnings.js';
 
 /** Syntax flavor: OFX 1.x SGML (default) or OFX 2.x XML. */
 export type SgmlFlavor = 'sgml' | 'xml';
@@ -100,8 +102,12 @@ export interface SgmlParseOptions {
    * `unclosed-leaf` warning (or an error in strict mode).
    */
   flavor?: SgmlFlavor;
-  /** Throw `OfxParseError` on the first problem instead of collecting warnings. */
-  strict?: boolean;
+  /**
+   * `true`: throw `OfxParseError` on the first problem instead of collecting
+   * warnings. A {@linkcode StrictPolicy} function decides per problem (code
+   * and severity) — `parse` uses it to throw on `error` severity only.
+   */
+  strict?: boolean | StrictPolicy;
 }
 
 /** Hard cap on recorded warnings; beyond it repairs still happen but are only counted. */
@@ -120,7 +126,7 @@ const EXCLUSIVE_SIBLING_AGGREGATES: ReadonlySet<string> = new Set(['LEDGERBAL', 
 interface BuilderOptions {
   readonly startOffset: number;
   readonly flavor: SgmlFlavor;
-  readonly strict: boolean;
+  readonly strict: StrictPolicy;
 }
 
 /** Text-accumulation state for one open element; the tree is built in place. */
@@ -239,7 +245,7 @@ class SgmlBuilder {
     // Elements still open at EOF are closed implicitly, reported in document
     // order (outermost first) so strict mode throws on the earliest problem.
     for (const frame of this.stack) {
-      this.finalizeImplicit(frame);
+      this.finalizeImplicit(frame, true);
     }
     this.stack.length = 0;
     if (this.nulCount > 0) {
@@ -273,8 +279,13 @@ class SgmlBuilder {
   // ---------------------------------------------------------------- Warnings
 
   /** Records a problem, or throws `OfxParseError` for it in strict mode. */
-  private report(code: SgmlWarningCode, message: string, offset: number): void {
-    if (this.options.strict) {
+  private report(
+    code: SgmlWarningCode,
+    message: string,
+    offset: number,
+    severity: WarningSeverity = WARNING_SEVERITY[code],
+  ): void {
+    if (this.options.strict(code, severity)) {
       throw this.buildError(code, message, offset);
     }
     this.addWarning(code, message, offset);
@@ -316,7 +327,7 @@ class SgmlBuilder {
 
   /** Counts one stripped NUL byte, or throws on it in strict mode. */
   private noteNul(offset: number): void {
-    if (this.options.strict) {
+    if (this.options.strict('nul-byte', WARNING_SEVERITY['nul-byte'])) {
       throw this.buildError('nul-byte', 'NUL byte in document body', offset);
     }
     if (this.nulCount === 0) {
@@ -337,13 +348,17 @@ class SgmlBuilder {
    * Classifies an element that never saw its closing tag and was closed
    * implicitly (by a sibling, an ancestor's closing tag, or end of input).
    */
-  private finalizeImplicit(frame: Frame): void {
+  private finalizeImplicit(frame: Frame, atEndOfInput = false): void {
     this.closeElement(frame);
     if (frame.element.children.length > 0) {
+      // Still open at the end of the input means the file was cut off and
+      // content may be missing: an `error`. Closed by a parent or sibling
+      // tag, nothing was lost: the code's default severity.
       this.report(
         'unclosed-aggregate',
         `Element <${frame.name}> is not closed; it was closed implicitly`,
         frame.element.offset,
+        atEndOfInput ? 'error' : WARNING_SEVERITY['unclosed-aggregate'],
       );
       return;
     }
@@ -900,7 +915,7 @@ export function parseSgml(text: string, options: SgmlParseOptions = {}): SgmlPar
   const builder = new SgmlBuilder(text, {
     startOffset,
     flavor: options.flavor ?? 'sgml',
-    strict: options.strict ?? false,
+    strict: stagePolicy(options.strict),
   });
   return builder.run();
 }

@@ -76,3 +76,5 @@ export type { OfxDateWarning, OfxDateWarningCode, OfxDateTimeResult } from './da
 export { OfxParseError } from './errors.js';
 export type { OfxParseErrorOptions } from './errors.js';
 export type { ParseWarning } from './types.js';
+export { WARNING_SEVERITY, warningSeverity } from './warnings.js';
+export type { CliWarningCode, StrictPolicy, WarningCode, WarningSeverity } from './warnings.js';

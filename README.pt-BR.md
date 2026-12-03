@@ -14,7 +14,8 @@ MIT · [English](./README.md) · [SPEC](./SPEC.md) · [Changelog](./CHANGELOG.md
   windows-1252 / ISO-8859-1, UTF-8/16/32 e reparo de mojibake quando o cabeçalho mente.
 - **Análise**: tokenizador SGML/XML tolerante a tags sem fechamento, caixa misturada, entidades e
   `&` cru, espaços soltos, bytes NUL, arquivos de uma linha, arquivos truncados e lixo no fim.
-  O modo estrito lança `OfxParseError` com linha/coluna no primeiro problema.
+  O modo estrito lança `OfxParseError` com linha/coluna no primeiro problema que pode corromper a
+  saída.
 - **Modelo normalizado**: sign-on, múltiplos extratos bancários e de cartão, contas, períodos,
   saldos e transações enriquecidas com centavos exatos (`bigint`) e datas ISO 8601.
 - **Especificidades brasileiras**: formatos de valor (`-1234,56`, `1.234,56`, `1,234.56`,
@@ -38,25 +39,25 @@ São gerados `dist/index.js` (ESM), `dist/index.cjs` (CJS), declarações de tip
 ## CLI
 
 ```sh
-node dist/cli.js <arquivos...> [--format json|csv|ndjson] [--out arquivo] [--strict] [--tz -03:00] \
+node dist/cli.js <arquivos...> [--format json|csv|ndjson] [--out arquivo] [--strict[=all]] [--tz -03:00] \
   [--merge] [--dedupe] [--keep-balance-lines] [--allow-empty] [--quiet] [--locale pt-BR]   [--delimiter ';'] [--bom] [--help]
 ```
 
-| Opção                  | Significado                                                                                                                |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `--format FMT`         | `json` (padrão): array JSON de documentos. `csv`: uma linha por transação. `ndjson`: um documento JSON compacto por linha. |
-| `--out ARQUIVO`        | Escreve em `ARQUIVO` em vez da saída padrão.                                                                               |
-| `--strict`             | Lança erro no primeiro problema em vez de acumular avisos.                                                                 |
-| `--tz OFFSET`          | Fuso aplicado a datas sem fuso explícito (padrão `-03:00`; ex.: `--tz +02:00`).                                            |
-| `--merge`              | Combina todos os arquivos em um documento, com um extrato por conta; implica `--dedupe`.                                   |
-| `--dedupe`             | Remove linhas que um arquivo anterior já lista (veja "Detalhes da saída"). Nunca remove linhas dentro de um arquivo.       |
-| `--keep-balance-lines` | Mantém as linhas de saldo ("Saldo Anterior", "Saldo do dia") como transações em vez de separá-las.                         |
-| `--allow-empty`        | Sai com `0` mesmo quando um arquivo não gera extrato porque só contém conjuntos de mensagens não suportados.               |
-| `--quiet`              | Não imprime avisos no stderr.                                                                                              |
-| `--locale LOC`         | Formato de valor no CSV: `en` → `-1234.56`; `pt-BR` → `-1.234,56`.                                                         |
-| `--delimiter C`        | Separador de campos do CSV (padrão `,`); use `--delimiter ';'` para planilhas pt-BR.                                       |
-| `--bom`                | Prefixa a saída com BOM UTF-8 (compatível com Excel).                                                                      |
-| `--help`               | Mostra a ajuda e encerra.                                                                                                  |
+| Opção                  | Significado                                                                                                                                         |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--format FMT`         | `json` (padrão): array JSON de documentos. `csv`: uma linha por transação. `ndjson`: um documento JSON compacto por linha.                          |
+| `--out ARQUIVO`        | Escreve em `ARQUIVO` em vez da saída padrão.                                                                                                        |
+| `--strict`             | Sai com `1` no primeiro problema de severidade `error` (dados de saída podem estar errados ou faltando). `--strict=all` falha em qualquer problema. |
+| `--tz OFFSET`          | Fuso aplicado a datas sem fuso explícito (padrão `-03:00`; ex.: `--tz +02:00`).                                                                     |
+| `--merge`              | Combina todos os arquivos em um documento, com um extrato por conta; implica `--dedupe`.                                                            |
+| `--dedupe`             | Remove linhas que um arquivo anterior já lista (veja "Detalhes da saída"). Nunca remove linhas dentro de um arquivo.                                |
+| `--keep-balance-lines` | Mantém as linhas de saldo ("Saldo Anterior", "Saldo do dia") como transações em vez de separá-las.                                                  |
+| `--allow-empty`        | Sai com `0` mesmo quando um arquivo não gera extrato porque só contém conjuntos de mensagens não suportados.                                        |
+| `--quiet`              | Não imprime avisos no stderr.                                                                                                                       |
+| `--locale LOC`         | Formato de valor no CSV: `en` → `-1234.56`; `pt-BR` → `-1.234,56`.                                                                                  |
+| `--delimiter C`        | Separador de campos do CSV (padrão `,`); use `--delimiter ';'` para planilhas pt-BR.                                                                |
+| `--bom`                | Prefixa a saída com BOM UTF-8 (compatível com Excel).                                                                                               |
+| `--help`               | Mostra a ajuda e encerra.                                                                                                                           |
 
 Opções podem vir antes ou depois dos nomes de arquivo; `--` encerra a análise de opções. Opções com
 valor também aceitam `--opcao=valor`.
@@ -136,12 +137,12 @@ parseSgml(texto: string, opts?: {
 }): SgmlParseResult
 
 parse(texto: string, opts?: {
-  strict?: boolean; tz?: string; encoding?: string; verifyBalance?: boolean;
+  strict?: boolean | 'all'; tz?: string; encoding?: string; verifyBalance?: boolean;
   keepBalanceLines?: boolean;
 }): OfxDocument
 
 parseBuffer(bytes: Uint8Array, opts?: {
-  strict?: boolean; tz?: string; verifyBalance?: boolean; keepBalanceLines?: boolean;
+  strict?: boolean | 'all'; tz?: string; verifyBalance?: boolean; keepBalanceLines?: boolean;
 }): OfxDocument
 ```
 
@@ -177,8 +178,23 @@ executa cabeçalho, árvore e mapeamento. O resultado é um `OfxDocument`:
 Observações:
 
 - O modo padrão é tolerante: entrada malformada nunca lança exceção; cada reparo vira um aviso com
-  código estável e linha/coluna a partir de 1. Com `strict: true`, o primeiro problema lança
-  `OfxParseError` com `code`, `line` e `column`.
+  código estável e linha/coluna a partir de 1. Com `strict: true`, o primeiro problema de
+  severidade `error` lança `OfxParseError` com `code`, `line` e `column`; `strict: 'all'` lança no
+  primeiro problema de cabeçalho, árvore ou mapeamento de qualquer severidade. Reparos de
+  decodificação de bytes e uma opção `tz` inválida nunca lançam.
+- Cada código de aviso tem uma severidade, exportada como `WARNING_SEVERITY` (e
+  `warningSeverity(code)`):
+  - `error` — dados que chegam à saída podem estar errados ou faltando: `invalid-amount`,
+    `missing-dtposted`, `missing-header`, `statement-error`, `unsupported-message-set`,
+    `balance-mismatch` (só com `verifyBalance`), `nul-byte`, `unterminated-tag`,
+    `unterminated-comment`, `unterminated-cdata`. Dois códigos viram `error` pela posição: um
+    problema de data (`invalid-date`, `date-clamped`, `time-offset-*`) no `DTPOSTED` de uma
+    transação, e um `unclosed-aggregate` ainda aberto no fim do arquivo (arquivo truncado).
+  - `warning` — um desvio foi reparado ou um valor ficou vazio, mas nenhum campo de transação é
+    adivinhado: `invalid-date` em `DTSERVER`/`DTSTART`, `duplicate-fitid`, `amount-ambiguous`,
+    `amount-precision-lost`, `missing-account-id`, `missing-trntype`, `unknown-entity`, ….
+  - `info` — reparos rotineiros e sem perda: `missing-fitid`, `mojibake-repaired`,
+    `card-sign-normalized`, `balance-line-moved`, `trailing-garbage`, ….
 - `tz` define o fuso de datas sem sufixo `[offset]`; padrão `-03:00` (BRT).
 - FITIDs repetidos dentro de um extrato geram duas linhas (`fitid`, `fitid#2`, …) e um aviso; FITID
   ausente recebe id determinístico `hash-<16 hex>`.

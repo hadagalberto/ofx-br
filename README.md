@@ -15,7 +15,7 @@ MIT licensed · [Português](./README.pt-BR.md) · [SPEC](./SPEC.md) ·
   ISO-8859-1 tables, UTF-8/16/32, and mojibake repair when a header lies.
 - **Parsing**: tolerant SGML/XML tokenizer for unclosed tags, mixed case, entities and raw `&`,
   stray whitespace, NUL bytes, one-line files, truncated files and trailing garbage. Strict mode
-  throws `OfxParseError` with line/column on the first problem.
+  throws `OfxParseError` with line/column on the first problem that can corrupt the output.
 - **Normalized model**: sign-on, multiple bank and credit-card statements, accounts, periods,
   balances and enriched transactions with exact `bigint` cents and ISO 8601 dates.
 - **Brazilian specifics**: amount formats (`-1234,56`, `1.234,56`, `1,234.56`, `R$ …`), BRT-aware
@@ -38,25 +38,25 @@ This produces `dist/index.js` (ESM), `dist/index.cjs` (CJS), bundled type declar
 ## CLI
 
 ```sh
-node dist/cli.js <files...> [--format json|csv|ndjson] [--out file] [--strict] [--tz -03:00] \
+node dist/cli.js <files...> [--format json|csv|ndjson] [--out file] [--strict[=all]] [--tz -03:00] \
   [--merge] [--dedupe] [--keep-balance-lines] [--allow-empty] [--quiet] [--locale pt-BR]   [--delimiter ';'] [--bom] [--help]
 ```
 
-| Flag                   | Meaning                                                                                                                    |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `--format FMT`         | `json` (default): a JSON array of documents. `csv`: one row per transaction. `ndjson`: one compact JSON document per line. |
-| `--out FILE`           | Write to `FILE` instead of stdout.                                                                                         |
-| `--strict`             | Throw on the first problem instead of collecting warnings.                                                                 |
-| `--tz OFFSET`          | Offset used for dates that carry none (default `-03:00`, e.g. `--tz +02:00`).                                              |
-| `--merge`              | Combine all files into one document, one statement per account; implies `--dedupe`.                                        |
-| `--dedupe`             | Drop rows that an earlier file already lists (see "Output details"). Rows inside one file are never dropped.               |
-| `--keep-balance-lines` | Keep bank balance lines ("Saldo Anterior", "Saldo do dia") as transactions instead of moving them aside.                   |
-| `--allow-empty`        | Exit `0` even when a file yields no statement because it only holds unsupported message sets.                              |
-| `--quiet`              | Do not print warnings to stderr.                                                                                           |
-| `--locale LOC`         | CSV amount format: `en` → `-1234.56`; `pt-BR` → `-1.234,56`.                                                               |
-| `--delimiter C`        | CSV field separator (default `,`); use `--delimiter ';'` for pt-BR spreadsheets.                                           |
-| `--bom`                | Prefix output with a UTF-8 BOM (Excel-friendly).                                                                           |
-| `--help`               | Print usage and exit.                                                                                                      |
+| Flag                   | Meaning                                                                                                                       |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `--format FMT`         | `json` (default): a JSON array of documents. `csv`: one row per transaction. `ndjson`: one compact JSON document per line.    |
+| `--out FILE`           | Write to `FILE` instead of stdout.                                                                                            |
+| `--strict`             | Exit `1` on the first problem of severity `error` (output data may be wrong or missing). `--strict=all` fails on any problem. |
+| `--tz OFFSET`          | Offset used for dates that carry none (default `-03:00`, e.g. `--tz +02:00`).                                                 |
+| `--merge`              | Combine all files into one document, one statement per account; implies `--dedupe`.                                           |
+| `--dedupe`             | Drop rows that an earlier file already lists (see "Output details"). Rows inside one file are never dropped.                  |
+| `--keep-balance-lines` | Keep bank balance lines ("Saldo Anterior", "Saldo do dia") as transactions instead of moving them aside.                      |
+| `--allow-empty`        | Exit `0` even when a file yields no statement because it only holds unsupported message sets.                                 |
+| `--quiet`              | Do not print warnings to stderr.                                                                                              |
+| `--locale LOC`         | CSV amount format: `en` → `-1234.56`; `pt-BR` → `-1.234,56`.                                                                  |
+| `--delimiter C`        | CSV field separator (default `,`); use `--delimiter ';'` for pt-BR spreadsheets.                                              |
+| `--bom`                | Prefix output with a UTF-8 BOM (Excel-friendly).                                                                              |
+| `--help`               | Print usage and exit.                                                                                                         |
 
 Flags may appear before or after file names; `--` ends option parsing. All value flags also accept
 `--flag=value`.
@@ -134,12 +134,12 @@ parseSgml(text: string, opts?: {
 }): SgmlParseResult
 
 parse(text: string, opts?: {
-  strict?: boolean; tz?: string; encoding?: string; verifyBalance?: boolean;
+  strict?: boolean | 'all'; tz?: string; encoding?: string; verifyBalance?: boolean;
   keepBalanceLines?: boolean;
 }): OfxDocument
 
 parseBuffer(bytes: Uint8Array, opts?: {
-  strict?: boolean; tz?: string; verifyBalance?: boolean; keepBalanceLines?: boolean;
+  strict?: boolean | 'all'; tz?: string; verifyBalance?: boolean; keepBalanceLines?: boolean;
 }): OfxDocument
 ```
 
@@ -176,8 +176,22 @@ then runs header, tree and mapping. The result is an `OfxDocument`:
 Notes:
 
 - Default mode is lenient: nothing throws on malformed input; every repair is a warning with a
-  stable code and 1-based line/column. With `strict: true` the first problem throws
-  `OfxParseError` carrying `code`, `line` and `column`.
+  stable code and 1-based line/column. With `strict: true` the first problem of severity `error`
+  throws `OfxParseError` carrying `code`, `line` and `column`; `strict: 'all'` throws on the first
+  header, tree or mapping problem of any severity. Byte-level decoding repairs and an invalid `tz`
+  option never throw.
+- Every warning code has a severity, exported as `WARNING_SEVERITY` (and `warningSeverity(code)`):
+  - `error` — data that reaches the output may be wrong or missing: `invalid-amount`,
+    `missing-dtposted`, `missing-header`, `statement-error`, `unsupported-message-set`,
+    `balance-mismatch` (only with `verifyBalance`), `nul-byte`, `unterminated-tag`,
+    `unterminated-comment`, `unterminated-cdata`. Two codes are escalated to `error` by position: a
+    date problem (`invalid-date`, `date-clamped`, `time-offset-*`) on a transaction's `DTPOSTED`,
+    and an `unclosed-aggregate` still open at the end of the file (a truncated file).
+  - `warning` — a deviation was repaired or a value left empty, but no transaction field is
+    guessed: `invalid-date` on `DTSERVER`/`DTSTART`, `duplicate-fitid`, `amount-ambiguous`,
+    `amount-precision-lost`, `missing-account-id`, `missing-trntype`, `unknown-entity`, ….
+  - `info` — routine, lossless repairs: `missing-fitid`, `mojibake-repaired`,
+    `card-sign-normalized`, `balance-line-moved`, `trailing-garbage`, ….
 - `tz` applies to datetimes without an explicit `[offset]` suffix; default `-03:00` (BRT).
 - Duplicate FITIDs within one statement keep both rows as `fitid`, `fitid#2`, … (warned); a missing
   FITID gets a deterministic `hash-<16 hex>` id.

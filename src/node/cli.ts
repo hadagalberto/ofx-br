@@ -26,7 +26,8 @@ export interface CliArgs {
   files: string[];
   format: CliFormat;
   out?: string;
-  strict: boolean;
+  /** `true`: fail on error-severity problems; `'all'`: fail on any problem. */
+  strict: boolean | 'all';
   tz?: string;
   merge: boolean;
   dedupe: boolean;
@@ -42,7 +43,7 @@ export interface CliArgs {
 export type CliArgsResult = { ok: true; value: CliArgs } | { ok: false; error: string };
 
 export const CLI_USAGE =
-  'usage: ofx-br <files...|-> [--format json|csv|ndjson] [--out file] [--strict] ' +
+  'usage: ofx-br <files...|-> [--format json|csv|ndjson] [--out file] [--strict[=all]] ' +
   '[--tz -03:00] [--merge] [--dedupe] [--keep-balance-lines] [--allow-empty] [--quiet] [--locale pt-BR] ' +
   '[--delimiter ;] [--bom] [--help]';
 
@@ -54,7 +55,9 @@ Use '-' as a file name to read the document from stdin.
 Options:
   --format FMT   Output format: json (default), csv or ndjson.
   --out FILE     Write output to FILE instead of stdout.
-  --strict       Throw on the first problem instead of collecting warnings.
+  --strict       Fail (exit 1) on the first error-severity problem: data that
+                 would reach the output may be wrong or missing.
+  --strict=all   Fail on the first problem of any severity.
   --tz OFFSET    Default offset for dates without one (default -03:00);
                  decimals such as +5.5 mean +05:30. Invalid values exit 2.
   --merge        Combine all files into one document per account (implies --dedupe).
@@ -177,6 +180,17 @@ export function parseCliArgs(argv: readonly string[]): CliArgsResult {
     };
 
     switch (name) {
+      case '--strict': {
+        // `--strict` alone is handled above; only `--strict=all` has a value.
+        if (inline !== 'all') {
+          return {
+            ok: false,
+            error: `invalid strict mode '${inline ?? ''}' (expected --strict=all)`,
+          };
+        }
+        args.strict = 'all';
+        break;
+      }
       case '--format': {
         let raw = '';
         if (

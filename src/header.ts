@@ -13,6 +13,8 @@
 import { OfxParseError } from './errors.js';
 import { offsetToLineColumn } from './text.js';
 import type { ParseWarning } from './types.js';
+import { stagePolicy, WARNING_SEVERITY } from './warnings.js';
+import type { StrictPolicy } from './warnings.js';
 
 /** Warning codes emitted by this module. */
 export type HeaderWarningCode = 'missing-header' | 'header-unterminated';
@@ -39,8 +41,11 @@ export interface OfxHeaderResult {
 
 /** Options for {@linkcode parseOfxHeader}. */
 export interface ParseHeaderOptions {
-  /** Throw `OfxParseError` on the first problem instead of collecting warnings. */
-  strict?: boolean;
+  /**
+   * `true`: throw `OfxParseError` on a missing header instead of warning. A
+   * {@linkcode StrictPolicy} function decides by code and severity.
+   */
+  strict?: boolean | StrictPolicy;
 }
 
 /** Whitespace tolerated between header keys/values/PIs. */
@@ -308,7 +313,7 @@ export function parseOfxHeader(text: string, options: ParseHeaderOptions = {}): 
 
   if (Object.keys(header).length === 0) {
     const { line, column } = offsetToLineColumn(text, headerStart);
-    if (options.strict) {
+    if (stagePolicy(options.strict)('missing-header', WARNING_SEVERITY['missing-header'])) {
       throw new OfxParseError('Missing or unrecognized OFX header', {
         code: 'missing-header',
         line,

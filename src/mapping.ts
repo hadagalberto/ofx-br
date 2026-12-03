@@ -37,6 +37,8 @@ import type { Money } from './money.js';
 import type { SgmlElement } from './sgml/tree.js';
 import { offsetToLineColumn } from './text.js';
 import type { ParseWarning } from './types.js';
+import { stagePolicy, WARNING_SEVERITY } from './warnings.js';
+import type { StrictPolicy, WarningSeverity } from './warnings.js';
 
 /** Warning codes emitted by this module (datetime codes are relayed verbatim). */
 export type MappingWarningCode =
@@ -65,8 +67,12 @@ export interface MappingOptions {
   text: string;
   /** Offset (minutes east of UTC) for datetimes without a timezone suffix. Default: `-03:00`. */
   defaultOffsetMinutes?: number;
-  /** Throw `OfxParseError` on the first mapping problem instead of collecting warnings. */
-  strict?: boolean;
+  /**
+   * `true`: throw `OfxParseError` on the first mapping problem instead of
+   * collecting warnings. A {@linkcode StrictPolicy} function decides per
+   * problem (code and severity).
+   */
+  strict?: boolean | StrictPolicy;
   /**
    * Check that the running sum of the statement's transactions equals
    * `LEDGERBAL` and report a mismatch as a `balance-mismatch` warning (in
@@ -110,11 +116,17 @@ class WarningSink {
 
   constructor(
     private readonly text: string,
-    private readonly strict: boolean,
+    private readonly strict: StrictPolicy,
   ) {}
 
-  add(code: MappingWarningCode, message: string, offset: number): void {
-    if (this.strict) {
+  /** Records a problem; `severity` overrides the code's default (DTPOSTED dates). */
+  add(
+    code: MappingWarningCode,
+    message: string,
+    offset: number,
+    severity: WarningSeverity = WARNING_SEVERITY[code],
+  ): void {
+    if (this.strict(code, severity)) {
       const { line, column } = offsetToLineColumn(this.text, offset);
       throw new OfxParseError(message, { code, line, column });
     }
@@ -266,13 +278,15 @@ function mapDate(
   element: SgmlElement | undefined,
   sink: WarningSink,
   defaultOffsetMinutes: number,
+  /** `'error'` for a transaction's DTPOSTED, whose date reaches the output. */
+  severity?: WarningSeverity,
 ): OfxDateTimeResult {
   if (raw === undefined) {
     return { dateOnly: false, warnings: [] };
   }
   const parsed = parseOfxDateTime(raw, defaultOffsetMinutes);
   for (const warning of parsed.warnings) {
-    sink.add(warning.code, warning.message, element?.offset ?? 0);
+    sink.add(warning.code, warning.message, element?.offset ?? 0, severity);
   }
   return parsed;
 }
@@ -549,7 +563,7 @@ function mapTransaction(
   const rawPosted = postedElement?.text;
   let postedAt = '';
   if (rawPosted !== undefined) {
-    postedAt = mapDate(rawPosted, postedElement, sink, defaultOffsetMinutes).iso ?? '';
+    postedAt = mapDate(rawPosted, postedElement, sink, defaultOffsetMinutes, 'error').iso ?? '';
   } else {
     sink.add(
       'missing-dtposted',
@@ -808,7 +822,7 @@ function isUnsupportedMessageSet(name: string): boolean {
  * envelope (header, version, encoding) is assembled by the caller.
  */
 export function mapDocument(root: SgmlElement, options: MappingOptions): MappingResult {
-  const sink = new WarningSink(options.text, options.strict ?? false);
+  const sink = new WarningSink(options.text, stagePolicy(options.strict));
   const defaultOffsetMinutes = options.defaultOffsetMinutes ?? -3 * 60;
   const verifyBalance = options.verifyBalance ?? false;
   const keepBalanceLines = options.keepBalanceLines ?? false;
