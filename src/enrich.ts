@@ -14,11 +14,13 @@
  * Category priority (first match wins) is chosen so that a fee always beats
  * the operation it belongs to and a refund beats everything:
  *
- *     estorno > tarifa > iof > juros > saque > pix > ted > doc >
- *     boleto > card-purchase (compra) > transfer > salario > rendimento > investimento
+ *     estorno > tarifa > iof > juros > saque > pix > ted > doc > tributo >
+ *     boleto > card-purchase (compra) > transfer > deposito > cheque >
+ *     convenio > salario > rendimento > investimento
  *
- * The salary/yield/investment labels are fallbacks: an explicit operation
- * ("TED PARA ... CONTA SALARIO") keeps its own category.
+ * The deposit/cheque/utility and salary/yield/investment labels are
+ * fallbacks: an explicit operation ("TED PARA ... CONTA SALARIO", "PIX
+ * RECEBIDO DEPOSITO") keeps its own category.
  *
  * Counterparty names are captured after an operation keyword
  * ("Pix enviado - FULANO", "TED BANCO X", "compra cartão MERCADO") and cut
@@ -166,6 +168,16 @@ function hasWholeWord(folded: string, word: string): boolean {
   return false;
 }
 
+/** True when a word of `folded` starts with `prefix` ("cobr" matches "COBR" and "COBRANCA"). */
+function hasWordStarting(folded: string, prefix: string): boolean {
+  for (let at = folded.indexOf(prefix); at !== -1; at = folded.indexOf(prefix, at + 1)) {
+    if (at === 0 || !isWordCode(folded.charCodeAt(at - 1))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // ------------------------------------------------------------------ category
 
 /**
@@ -210,19 +222,49 @@ function categoryOfFolded(folded: string): PixCategory | undefined {
   if (hasWholeWord(folded, 'doc')) {
     return 'doc';
   }
-  if (folded.includes('boleto')) {
+  // Tax payments: "PAGTO ELETRONICO TRIBUTO", "DARF - <CNPJ>" (P2-9).
+  if (folded.includes('tribut') || hasWholeWord(folded, 'darf')) {
+    return 'tributo';
+  }
+  // Collection slips: "TITULO COBRANCA-IB", "PAG COBR VIA BDN" (P2-9).
+  if (
+    folded.includes('boleto') ||
+    hasWordStarting(folded, 'cobr') ||
+    hasWholeWord(folded, 'titulo')
+  ) {
     return 'boleto';
   }
-  if (hasWholeWord(folded, 'compra') || hasWholeWord(folded, 'compras')) {
+  // "RSHOP-<merchant>-<dd/mm>" is Itaú's Redeshop debit-card purchase (P2-9).
+  if (
+    hasWholeWord(folded, 'compra') ||
+    hasWholeWord(folded, 'compras') ||
+    hasWholeWord(folded, 'rshop')
+  ) {
     return 'card-purchase';
   }
   if (folded.includes('transf')) {
     return 'transfer';
   }
+  if (folded.includes('deposito')) {
+    return 'deposito';
+  }
+  if (hasWholeWord(folded, 'cheque')) {
+    return 'cheque';
+  }
+  // Utility/agreement payments: Inter's 'Pagamento efetuado: "<payee>"' and
+  // 'Pagamento de Convenio: "<payee>"' (P2-9).
+  if (folded.includes('convenio') || folded.includes('pagamento efetuado')) {
+    return 'convenio';
+  }
   if (folded.includes('salario') || (folded.includes('folha') && folded.includes('pagamento'))) {
     return 'salario';
   }
-  if (folded.includes('rendimento')) {
+  // "REND PAGO APLIC AUT" (Itaú) and "CORRECAO POUPANCA" (Caixa) are yields (P2-9).
+  if (
+    folded.includes('rendimento') ||
+    hasWholeWord(folded, 'rend') ||
+    (folded.includes('correcao') && folded.includes('poupanca'))
+  ) {
     return 'rendimento';
   }
   if (
@@ -766,10 +808,51 @@ export function enrichTransaction(
   }
   if (enrichment.installment !== undefined) {
     transaction.installment = enrichment.installment;
+  } else if (kind === 'creditcard') {
+    const trailing = trailingInstallment(transaction);
+    if (trailing !== undefined) {
+      transaction.installment = trailing;
+    }
   }
   if (kind === 'creditcard') {
     normalizeCardSign(transaction, warn);
   }
+}
+
+/** A bare trailing `N/M` pair, as card statements print installments ("CURSO ONLINE 2/3"). */
+const TRAILING_PAIR_RE = /(?:^|\s)(\d{1,2})\/(\d{1,2})\s*$/;
+
+/**
+ * Credit-card statements only (improvement P2-9): a trailing `N/M` in the
+ * MEMO or NAME with 1 ≤ N ≤ M ≤ 48 and M ≥ 2 is an installment — unless it
+ * equals the transaction's own posting day/month (`LOJA 10/01` posted on
+ * 10 January is a date). Without a posting date the pair cannot be told
+ * apart from a date and is ignored. Never applied to bank statements, where
+ * a trailing `dd/mm` is almost always a date.
+ */
+function trailingInstallment(transaction: Transaction): Installment | undefined {
+  const posted = /^\d{4}-(\d{2})-(\d{2})/.exec(transaction.postedAt);
+  if (posted === null) {
+    return undefined;
+  }
+  const month = Number.parseInt(posted[1] ?? '', 10);
+  const day = Number.parseInt(posted[2] ?? '', 10);
+  for (const text of [transaction.memo, transaction.name]) {
+    const match = text === undefined ? null : TRAILING_PAIR_RE.exec(text);
+    if (match === null) {
+      continue;
+    }
+    const current = Number.parseInt(match[1] ?? '', 10);
+    const total = Number.parseInt(match[2] ?? '', 10);
+    if (current < 1 || total < 2 || current > total || total > MAX_INSTALLMENT_TOTAL) {
+      continue;
+    }
+    if (current === day && total === month) {
+      continue; // the posting date, not an installment
+    }
+    return { current, total };
+  }
+  return undefined;
 }
 
 /**

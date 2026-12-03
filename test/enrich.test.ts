@@ -79,8 +79,13 @@ describe('detectMemoCategory', () => {
     expect(detectMemoCategory('cômprà çàrtãõ')).toBe('card-purchase');
   });
 
+  it('categorizes a cash deposit as deposito', () => {
+    // Corrected by improvement P2-9 (2026-12): this memo used to be listed
+    // below as "deposit is not a category"; `deposito` is now a category.
+    expect(detectMemoCategory('DEPOSITO EM DINHEIRO')).toBe('deposito');
+  });
+
   it.each([
-    ['DEPOSITO EM DINHEIRO', 'deposit is not a category'],
     ['APLICACAO', 'bare "aplicação" without an instrument is not an investment'],
     ['PAGAMENTO FATURA', 'card-bill payment is not a purchase'],
     ['DOCX FEE', 'DOCX is not the DOC operation'],

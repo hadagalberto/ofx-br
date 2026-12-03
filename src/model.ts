@@ -17,7 +17,7 @@ export type TransactionDirection = 'credit' | 'debit';
 /**
  * Category detected from Brazilian memo patterns (Pix, TED, DOC, boleto,
  * tarifa, IOF, juros, salário, rendimento, investimento, estorno, saque,
- * card purchase, generic transfer).
+ * card purchase, generic transfer, tributo, cheque, depósito, convênio).
  */
 export type PixCategory =
   | 'pix'
@@ -33,7 +33,11 @@ export type PixCategory =
   | 'estorno'
   | 'saque'
   | 'card-purchase'
-  | 'transfer';
+  | 'transfer'
+  | 'tributo'
+  | 'cheque'
+  | 'deposito'
+  | 'convenio';
 
 /** Counterparty extracted from memo patterns (`name`, CPF/CNPJ `document`). */
 export interface Counterparty {

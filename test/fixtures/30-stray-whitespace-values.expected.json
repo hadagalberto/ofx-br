@@ -49,7 +49,8 @@
             "postedAt": "2024-01-10",
             "description": "DEPOSITO DEPOSITO EM DINHEIRO",
             "name": "DEPOSITO",
-            "memo": "DEPOSITO EM DINHEIRO"
+            "memo": "DEPOSITO EM DINHEIRO",
+            "category": "deposito"
           }
         ]
       }

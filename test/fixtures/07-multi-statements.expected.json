@@ -90,7 +90,8 @@
             "postedAt": "2024-01-05",
             "description": "DEPOSITO DEPOSITO POUPANCA",
             "name": "DEPOSITO",
-            "memo": "DEPOSITO POUPANCA"
+            "memo": "DEPOSITO POUPANCA",
+            "category": "deposito"
           }
         ]
       },

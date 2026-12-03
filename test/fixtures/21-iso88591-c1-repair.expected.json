@@ -68,7 +68,8 @@
             "postedAt": "2024-01-10",
             "description": "DEPOSITO DEPOSITO EM CHEQUE NA BANCECA… TESTE",
             "name": "DEPOSITO",
-            "memo": "DEPOSITO EM CHEQUE NA BANCECA… TESTE"
+            "memo": "DEPOSITO EM CHEQUE NA BANCECA… TESTE",
+            "category": "deposito"
           }
         ]
       }

@@ -59,7 +59,8 @@
             "name": "CHEQUE",
             "memo": "CHEQUE COMPENSADO",
             "checkNumber": "000123",
-            "refNumber": "SN-991"
+            "refNumber": "SN-991",
+            "category": "cheque"
           },
           {
             "id": "SN-2",

@@ -70,7 +70,8 @@
             "postedAt": "2024-01-10",
             "description": "DEPOSITO DEPOSITO EM DINHEIRO GUICHE",
             "name": "DEPOSITO",
-            "memo": "DEPOSITO EM DINHEIRO GUICHE"
+            "memo": "DEPOSITO EM DINHEIRO GUICHE",
+            "category": "deposito"
           },
           {
             "id": "CX-03",

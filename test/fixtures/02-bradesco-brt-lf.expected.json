@@ -82,7 +82,8 @@
             "description": "CHEQUE CHEQUE NUMERO 000123",
             "name": "CHEQUE",
             "memo": "CHEQUE NUMERO 000123",
-            "checkNumber": "000123"
+            "checkNumber": "000123",
+            "category": "cheque"
           },
           {
             "id": "B-0003",

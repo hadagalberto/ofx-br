@@ -47,7 +47,8 @@
             "postedAt": "2024-01-05",
             "description": "DEPOSITO DEPOSITO IDENTIFICADO",
             "name": "DEPOSITO",
-            "memo": "DEPOSITO IDENTIFICADO"
+            "memo": "DEPOSITO IDENTIFICADO",
+            "category": "deposito"
           }
         ]
       }
