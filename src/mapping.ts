@@ -853,7 +853,7 @@ export function mapDocument(root: SgmlElement, options: MappingOptions): Mapping
       sink.add(
         'unsupported-message-set',
         `Message set <${element.name}> is not supported and was skipped; ofx-br maps ` +
-          `${SUPPORTED_MESSAGE_SETS.join(', ')}`,
+          SUPPORTED_MESSAGE_SETS.join(', '),
         element.offset,
       );
       continue;

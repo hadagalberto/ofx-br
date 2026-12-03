@@ -66,6 +66,7 @@ type Money = { cents: bigint; currency: string; }  // never floats; also expose 
   Extract counterparty name and CPF/CNPJ (masked `***.123.456-**` also recognised) from common memo patterns ("Pix enviado - FULANO", "TRANSF ... CPF ...").
 - **Credit card**: amounts sign convention normalized (purchases = debit), installments "PARC 02/10" detected → `installment: { current, total }`.
 - **Dedup**: duplicate FITIDs within a statement (some banks reuse) → keep both, make ids unique deterministically (`fitid#2`), warn.
+- **Message sets**: `SIGNONMSGSRSV1`, `BANKMSGSRSV1` and `CREDITCARDMSGSRSV1` are mapped. Any other `…MSGSRSV1`/`…MSGSRSV2` aggregate is skipped with an `unsupported-message-set` warning (strict: error); the CLI exits 1 on a file with no statement and such a warning unless `--allow-empty`.
 - **Balance lines**: a `STMTTRN` with a missing/empty FITID whose NAME or MEMO folds to exactly `saldo anterior`, `saldo do dia` or `saldo` (Banco do Brasil exports) is a balance, not a movement: moved to `statement.balanceLines` with a `balance-line-moved` warning; `keepBalanceLines: true` / `--keep-balance-lines` keeps it as a transaction.
 - **Balance check**: optional `verifyBalance` computes running sum vs LEDGERBAL and reports mismatch as a warning.
 

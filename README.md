@@ -39,7 +39,7 @@ This produces `dist/index.js` (ESM), `dist/index.cjs` (CJS), bundled type declar
 
 ```sh
 node dist/cli.js <files...> [--format json|csv|ndjson] [--out file] [--strict] [--tz -03:00] \
-  [--merge] [--dedupe] [--quiet] [--locale pt-BR] [--delimiter ';'] [--bom] [--help]
+  [--merge] [--dedupe] [--keep-balance-lines] [--allow-empty] [--quiet] [--locale pt-BR]   [--delimiter ';'] [--bom] [--help]
 ```
 
 | Flag                   | Meaning                                                                                                                    |
@@ -51,6 +51,7 @@ node dist/cli.js <files...> [--format json|csv|ndjson] [--out file] [--strict] [
 | `--merge`              | Combine all files into one document, one statement per account; implies `--dedupe`.                                        |
 | `--dedupe`             | Drop rows that an earlier file already lists (see "Output details"). Rows inside one file are never dropped.               |
 | `--keep-balance-lines` | Keep bank balance lines ("Saldo Anterior", "Saldo do dia") as transactions instead of moving them aside.                   |
+| `--allow-empty`        | Exit `0` even when a file yields no statement because it only holds unsupported message sets.                              |
 | `--quiet`              | Do not print warnings to stderr.                                                                                           |
 | `--locale LOC`         | CSV amount format: `en` → `-1234.56`; `pt-BR` → `-1.234,56`.                                                               |
 | `--delimiter C`        | CSV field separator (default `,`); use `--delimiter ';'` for pt-BR spreadsheets.                                           |
@@ -180,6 +181,11 @@ Notes:
 - `tz` applies to datetimes without an explicit `[offset]` suffix; default `-03:00` (BRT).
 - Duplicate FITIDs within one statement keep both rows as `fitid`, `fitid#2`, … (warned); a missing
   FITID gets a deterministic `hash-<16 hex>` id.
+- Supported message sets: `SIGNONMSGSRSV1` (sign-on), `BANKMSGSRSV1` (bank statements) and
+  `CREDITCARDMSGSRSV1` (credit-card statements). Any other response message set
+  (`INVSTMTMSGSRSV1`, `BILLPAYMSGSRSV1`, …) is skipped with an `unsupported-message-set` warning
+  that names it; strict mode throws. The CLI exits `1` on a file that yields no statement and has
+  such a warning, unless `--allow-empty` is given.
 - Balance lines: some banks (Banco do Brasil since 2026) list "Saldo Anterior" / "Saldo do dia"
   rows inside `BANKTRANLIST` as CREDIT transactions. A row is a balance line only when its FITID is
   missing or empty **and** its NAME or MEMO, after accent/case folding and whitespace collapsing,

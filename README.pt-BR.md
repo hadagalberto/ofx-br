@@ -39,7 +39,7 @@ São gerados `dist/index.js` (ESM), `dist/index.cjs` (CJS), declarações de tip
 
 ```sh
 node dist/cli.js <arquivos...> [--format json|csv|ndjson] [--out arquivo] [--strict] [--tz -03:00] \
-  [--merge] [--dedupe] [--quiet] [--locale pt-BR] [--delimiter ';'] [--bom] [--help]
+  [--merge] [--dedupe] [--keep-balance-lines] [--allow-empty] [--quiet] [--locale pt-BR]   [--delimiter ';'] [--bom] [--help]
 ```
 
 | Opção                  | Significado                                                                                                                |
@@ -51,6 +51,7 @@ node dist/cli.js <arquivos...> [--format json|csv|ndjson] [--out arquivo] [--str
 | `--merge`              | Combina todos os arquivos em um documento, com um extrato por conta; implica `--dedupe`.                                   |
 | `--dedupe`             | Remove linhas que um arquivo anterior já lista (veja "Detalhes da saída"). Nunca remove linhas dentro de um arquivo.       |
 | `--keep-balance-lines` | Mantém as linhas de saldo ("Saldo Anterior", "Saldo do dia") como transações em vez de separá-las.                         |
+| `--allow-empty`        | Sai com `0` mesmo quando um arquivo não gera extrato porque só contém conjuntos de mensagens não suportados.               |
 | `--quiet`              | Não imprime avisos no stderr.                                                                                              |
 | `--locale LOC`         | Formato de valor no CSV: `en` → `-1234.56`; `pt-BR` → `-1.234,56`.                                                         |
 | `--delimiter C`        | Separador de campos do CSV (padrão `,`); use `--delimiter ';'` para planilhas pt-BR.                                       |
@@ -181,6 +182,11 @@ Observações:
 - `tz` define o fuso de datas sem sufixo `[offset]`; padrão `-03:00` (BRT).
 - FITIDs repetidos dentro de um extrato geram duas linhas (`fitid`, `fitid#2`, …) e um aviso; FITID
   ausente recebe id determinístico `hash-<16 hex>`.
+- Conjuntos de mensagens suportados: `SIGNONMSGSRSV1` (sign-on), `BANKMSGSRSV1` (extratos
+  bancários) e `CREDITCARDMSGSRSV1` (faturas de cartão). Qualquer outro conjunto de resposta
+  (`INVSTMTMSGSRSV1`, `BILLPAYMSGSRSV1`, …) é ignorado com um aviso `unsupported-message-set` que o
+  nomeia; o modo estrito lança erro. O CLI sai com `1` quando um arquivo não gera extrato e tem esse
+  aviso, a menos que `--allow-empty` seja usado.
 - Linhas de saldo: alguns bancos (Banco do Brasil desde 2026) listam "Saldo Anterior" / "Saldo do
   dia" dentro de `BANKTRANLIST` como transações CREDIT. Uma linha só é de saldo quando o FITID está
   ausente ou vazio **e** o NAME ou MEMO, sem acentos, sem diferença de caixa e com espaços
