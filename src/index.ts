@@ -68,7 +68,13 @@ export {
 } from './banks.js';
 export type { BrazilianBank } from './banks.js';
 export { formatMoney, formatOfxAmount, moneyToNumber, parseAmountToCents } from './money.js';
-export type { AmountParseResult, Money } from './money.js';
+export type {
+  AmountGrouping,
+  AmountParseOptions,
+  AmountParseResult,
+  AmountWarning,
+  Money,
+} from './money.js';
 export { CSV_COLUMNS, UTF8_BOM, toCsv, toJson, validateDelimiter } from './serialize.js';
 export type { CsvLocale, ToCsvOptions, ToJsonOptions } from './serialize.js';
 export { parseOfxDateTime, parseTimeZoneOffset } from './datetime.js';

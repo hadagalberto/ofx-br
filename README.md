@@ -135,11 +135,12 @@ parseSgml(text: string, opts?: {
 
 parse(text: string, opts?: {
   strict?: boolean | 'all'; tz?: string; encoding?: string; verifyBalance?: boolean;
-  keepBalanceLines?: boolean;
+  keepBalanceLines?: boolean; amountGrouping?: 'spec' | 'heuristic';
 }): OfxDocument
 
 parseBuffer(bytes: Uint8Array, opts?: {
   strict?: boolean | 'all'; tz?: string; verifyBalance?: boolean; keepBalanceLines?: boolean;
+  amountGrouping?: 'spec' | 'heuristic';
 }): OfxDocument
 ```
 
@@ -200,6 +201,13 @@ Notes:
   (`INVSTMTMSGSRSV1`, `BILLPAYMSGSRSV1`, …) is skipped with an `unsupported-message-set` warning
   that names it; strict mode throws. The CLI exits `1` on a file that yields no statement and has
   such a warning, unless `--allow-empty` is given.
+- Amounts: a value with two different separators groups with the first and uses the last as the
+  decimal point (`1.234,56`, `1,234.56`); a repeated separator groups (`1.000.000`); a **single
+  separator is always the decimal point** (`10.500` → R$ 10,50; `100,000` → R$ 100,00), as OFX
+  defines `TRNAMT` and as the Python parsers `ofxparse` and `ofxtools` read it. More than two
+  decimals are rounded half away from zero with an `amount-precision-lost` warning.
+  `amountGrouping: 'heuristic'` restores the pre-2026-12 reading, where three digits after a single
+  separator are a thousands group (`10.500` → R$ 10.500,00, warned `amount-ambiguous`).
 - Balance lines: some banks (Banco do Brasil since 2026) list "Saldo Anterior" / "Saldo do dia"
   rows inside `BANKTRANLIST` as CREDIT transactions. A row is a balance line only when its FITID is
   missing or empty **and** its NAME or MEMO, after accent/case folding and whitespace collapsing,
@@ -236,7 +244,7 @@ detectInstallment(memo): { current, total } | undefined     // 'PARC 02/10'
 enrichMemo(description, opts?): MemoEnrichment
 enrichTransaction(transaction, kind): void
 
-parseAmountToCents(raw): bigint | undefined   // exact cents, every BR convention
+parseAmountToCents(raw, warn?, { grouping? }): bigint | undefined // exact cents, every BR convention
 formatOfxAmount(money): string                // '-1234.56'
 formatMoney(money): string                    // '-R$ 1.234,56'
 moneyToNumber(money): number                  // display only

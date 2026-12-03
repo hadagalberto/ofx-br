@@ -52,17 +52,12 @@ describe('parseAmountToCents — SPEC formats', () => {
     ['-,50', -50n],
     ['.5', 50n],
     // Grouped thousands, both conventions, several groups (signs included).
-    ['1.234', 123400n],
-    ['1,234', 123400n],
-    ['2.500', 250000n],
     ['1.234.567', 123456700n],
     ['-1.234.567', -123456700n],
     ['1,234,567', 123456700n],
-    ['-1,234', -123400n],
     ['1.234.567,89', 123456789n],
     ['1,234,567.89', 123456789n],
     ['12.345.678', 1234567800n],
-    ['R$ 1.000', 100000n],
     // Trailing separator: treated as integer digits.
     ['1234,', 123400n],
     ['1234.', 123400n],
@@ -72,15 +67,11 @@ describe('parseAmountToCents — SPEC formats', () => {
     // Independent review: a leading-zero integer part can never be a thousands
     // group. 0.005 reais = 0.5 cents → 1 cent (half away from zero), not 500.
     ['0.005', 1n],
-    ['1.005', 100500n],
-    ['1,005', 100500n],
     // 4+ digits after a single separator: decimal fraction, rounded half away from zero.
     ['1,2345', 123n],
     ['0,9999', 100n],
     ['0,9994', 100n], // 0.9994 → 99.94 cents → rounds to 100
     ['-0,9995', -100n],
-    ['1.999', 199900n], // 3 digits → group (1999 → R$ 1.999,00)
-    ['12,345', 1234500n], // 3 digits → group
     // A lone separator in mixed garbage: still deterministic (`,5` after a skipped mark).
     ['.,5', 50n],
     // Repeated same-kind separators: every occurrence is a group mark.
@@ -96,6 +87,27 @@ describe('parseAmountToCents — SPEC formats', () => {
     ['-0.00', 0n],
   ])('parses %s exactly', (raw, expected) => {
     expect(parseAmountToCents(raw)).toBe(expected);
+  });
+});
+
+describe('parseAmountToCents — heuristic grouping (pre-2026-12 reading)', () => {
+  // Moved here by improvement P2-8 (2026-12): these rows encode the old
+  // "a lone separator followed by exactly 3 digits is a thousands group"
+  // reading. The default now reads a lone separator as the decimal point
+  // (test/amount-spec.test.ts); the old reading is kept behind
+  // `grouping: 'heuristic'`, which is what these rows now exercise.
+  it.each([
+    ['1.234', 123400n],
+    ['1,234', 123400n],
+    ['2.500', 250000n],
+    ['-1,234', -123400n],
+    ['R$ 1.000', 100000n],
+    ['1.005', 100500n],
+    ['1,005', 100500n],
+    ['1.999', 199900n], // 3 digits → group (1999 → R$ 1.999,00)
+    ['12,345', 1234500n], // 3 digits → group
+  ])('parses %s exactly with heuristic grouping', (raw, expected) => {
+    expect(parseAmountToCents(raw, undefined, { grouping: 'heuristic' })).toBe(expected);
   });
 });
 

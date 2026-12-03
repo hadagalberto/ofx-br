@@ -11,6 +11,7 @@
 import { decodeOfx } from './encoding/decode.js';
 import { parseOfxHeader } from './header.js';
 import { mapDocument } from './mapping.js';
+import type { AmountGrouping } from './money.js';
 import type { OfxDocument } from './model.js';
 import { parseSgml } from './sgml/tree.js';
 import { parseTimeZoneOffset } from './datetime.js';
@@ -55,6 +56,14 @@ export interface ParseOptions {
    * `balance-line-moved` warning.
    */
   keepBalanceLines?: boolean;
+  /**
+   * How an amount with a single separator is read. `'spec'` (default): the
+   * separator is the decimal point (`10.500` → R$ 10,50), as OFX and the
+   * established Python parsers read it. `'heuristic'`: the pre-2026-12
+   * reading, where three digits after it are a thousands group
+   * (`10.500` → R$ 10.500,00, warned `amount-ambiguous`).
+   */
+  amountGrouping?: AmountGrouping;
 }
 
 /** The default BRT offset applied to datetimes without a timezone suffix. */
@@ -106,6 +115,7 @@ export function parse(text: string, options: ParseOptions = {}): OfxDocument {
     strict,
     verifyBalance: options.verifyBalance,
     keepBalanceLines: options.keepBalanceLines,
+    amountGrouping: options.amountGrouping,
   });
 
   return {
@@ -134,6 +144,7 @@ export function parseBuffer(
     encoding: decoded.encoding,
     verifyBalance: options.verifyBalance,
     keepBalanceLines: options.keepBalanceLines,
+    amountGrouping: options.amountGrouping,
   });
   document.warnings = [...decoded.warnings, ...document.warnings];
   return document;

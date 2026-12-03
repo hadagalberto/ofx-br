@@ -168,15 +168,19 @@ describe('review finding 2 — leading-zero decimal fractions and ambiguity', ()
   });
 
   it('keeps the documented thousands rule for non-leading-zero integers and warns', () => {
+    // Moved under `grouping: 'heuristic'` by improvement P2-8 (2026-12): the
+    // default now reads a lone separator as the decimal point (10.500 →
+    // 1050 cents, test/amount-spec.test.ts). This test pins the old reading.
+    const heuristic = { grouping: 'heuristic' } as const;
     const warnings: { code: string; message: string }[] = [];
-    const cents = parseAmountToCents('10.500', (warning) => warnings.push(warning));
+    const cents = parseAmountToCents('10.500', (warning) => warnings.push(warning), heuristic);
     // 10.500 with a single dot is ambiguous: keep the SPEC thousands reading
     // (10,500 reais = 1,050,000 cents) and flag it for the caller.
     expect(cents).toBe(1_050_000n);
     expect(warnings.map((warning) => warning.code)).toEqual(['amount-ambiguous']);
 
     const clean: string[] = [];
-    expect(parseAmountToCents('0.125', (warning) => clean.push(warning.code))).toBe(13n);
+    expect(parseAmountToCents('0.125', (warning) => clean.push(warning.code), heuristic)).toBe(13n);
     expect(clean).toEqual([]); // a leading zero is unambiguous
   });
 });

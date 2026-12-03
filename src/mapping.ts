@@ -21,7 +21,7 @@ import type { OfxDateWarningCode, OfxDateTimeResult } from './datetime.js';
 import { enrichTransaction } from './enrich.js';
 import { OfxParseError } from './errors.js';
 import { formatOfxAmount, parseAmountToCents } from './money.js';
-import type { AmountWarning } from './money.js';
+import type { AmountGrouping, AmountWarning } from './money.js';
 import type {
   Account,
   Balance,
@@ -45,6 +45,7 @@ export type MappingWarningCode =
   | OfxDateWarningCode
   | 'invalid-amount'
   | 'amount-ambiguous'
+  | 'amount-precision-lost'
   | 'invalid-status-code'
   | 'missing-dtposted'
   | 'missing-trntype'
@@ -87,6 +88,8 @@ export interface MappingOptions {
    * `statement.balanceLines`. Default: `false`.
    */
   keepBalanceLines?: boolean;
+  /** How a lone amount separator is read; see `parseAmountToCents`. Default `'spec'`. */
+  amountGrouping?: AmountGrouping;
 }
 
 /** Result of {@linkcode mapDocument}. */
@@ -395,12 +398,13 @@ function mapBalance(
   currency: string,
   sink: WarningSink,
   defaultOffsetMinutes: number,
+  grouping: AmountGrouping,
 ): Balance | undefined {
   if (element === undefined) {
     return undefined;
   }
   const rawAmount = childText(element, 'BALAMT') ?? '';
-  const cents = parseAmountToCents(rawAmount, amountWarnings(sink, element.offset));
+  const cents = parseAmountToCents(rawAmount, amountWarnings(sink, element.offset), { grouping });
   if (cents === undefined) {
     sink.add(
       'invalid-amount',
@@ -428,6 +432,7 @@ interface StatementContext {
   readonly kind: StatementKind;
   readonly verifyBalance: boolean;
   readonly keepBalanceLines: boolean;
+  readonly amountGrouping: AmountGrouping;
 }
 
 /** Labels (folded) that mark a FITID-less row as a balance line. */
@@ -456,6 +461,7 @@ function foldLabel(text: string): string {
  */
 function mapBalanceLine(
   stmttrn: SgmlElement,
+  context: StatementContext,
   currency: string,
   sink: WarningSink,
   defaultOffsetMinutes: number,
@@ -479,7 +485,11 @@ function mapBalanceLine(
   const rawAmount = amountElement?.text;
   const cents =
     rawAmount !== undefined
-      ? parseAmountToCents(rawAmount, amountWarnings(sink, amountElement?.offset ?? stmttrn.offset))
+      ? parseAmountToCents(
+          rawAmount,
+          amountWarnings(sink, amountElement?.offset ?? stmttrn.offset),
+          { grouping: context.amountGrouping },
+        )
       : undefined;
   if (cents === undefined) {
     return undefined;
@@ -527,7 +537,11 @@ function mapTransaction(
   const rawAmount = amountElement?.text;
   const cents =
     rawAmount !== undefined
-      ? parseAmountToCents(rawAmount, amountWarnings(sink, amountElement?.offset ?? stmttrn.offset))
+      ? parseAmountToCents(
+          rawAmount,
+          amountWarnings(sink, amountElement?.offset ?? stmttrn.offset),
+          { grouping: context.amountGrouping },
+        )
       : undefined;
   if (cents === undefined) {
     sink.add(
@@ -698,12 +712,19 @@ function mapStatement(
   }
 
   const ledgerElement = firstChild(response, 'LEDGERBAL');
-  const ledgerBalance = mapBalance(ledgerElement, currency, sink, defaultOffsetMinutes);
+  const ledgerBalance = mapBalance(
+    ledgerElement,
+    currency,
+    sink,
+    defaultOffsetMinutes,
+    context.amountGrouping,
+  );
   const availableBalance = mapBalance(
     firstChild(response, 'AVAILBAL'),
     currency,
     sink,
     defaultOffsetMinutes,
+    context.amountGrouping,
   );
 
   const transactions: Transaction[] = [];
@@ -712,7 +733,7 @@ function mapStatement(
     const seenIds = new Set<string>();
     for (const stmttrn of childrenNamed(tranList, 'STMTTRN')) {
       if (!context.keepBalanceLines) {
-        const balanceLine = mapBalanceLine(stmttrn, currency, sink, defaultOffsetMinutes);
+        const balanceLine = mapBalanceLine(stmttrn, context, currency, sink, defaultOffsetMinutes);
         if (balanceLine !== undefined) {
           balanceLines.push(balanceLine);
           continue;
@@ -826,6 +847,7 @@ export function mapDocument(root: SgmlElement, options: MappingOptions): Mapping
   const defaultOffsetMinutes = options.defaultOffsetMinutes ?? -3 * 60;
   const verifyBalance = options.verifyBalance ?? false;
   const keepBalanceLines = options.keepBalanceLines ?? false;
+  const amountGrouping = options.amountGrouping ?? 'spec';
 
   let signOn: SignOn | undefined;
   const statements: Statement[] = [];
@@ -854,7 +876,7 @@ export function mapDocument(root: SgmlElement, options: MappingOptions): Mapping
       statements.push(
         ...mapStatementResponse(
           element,
-          { kind: 'bank', verifyBalance, keepBalanceLines },
+          { kind: 'bank', verifyBalance, keepBalanceLines, amountGrouping },
           sink,
           defaultOffsetMinutes,
         ),
@@ -876,7 +898,7 @@ export function mapDocument(root: SgmlElement, options: MappingOptions): Mapping
       statements.push(
         ...mapStatementResponse(
           element,
-          { kind: 'creditcard', verifyBalance, keepBalanceLines },
+          { kind: 'creditcard', verifyBalance, keepBalanceLines, amountGrouping },
           sink,
           defaultOffsetMinutes,
         ),

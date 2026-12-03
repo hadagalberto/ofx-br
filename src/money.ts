@@ -7,32 +7,27 @@
  * values carrying currency symbols and stray spaces (`R$ 1.234,56`). All of
  * them parse here to **exact integer cents** — no float is ever involved.
  *
- * Ambiguity (a lone `1.234`) is resolved per SPEC by the last separator and
- * the digit count:
+ * Separator rules (default, `grouping: 'spec'` — improvement P2-8, 2026-12):
  *
- * - both separators present → the last one is the decimal separator;
- * - one kind of separator, appearing once:
- *   - nothing before it → decimal (`,50` → 50 cents, `,500` → 0.500 → 50 cents);
- *   - 1–2 digits after → decimal (`1234,5` → 123450, `1234,56` → 123456);
- *   - 3 digits after → thousands group (`1.234` → 123400, `2.500` → 250000),
- *     **except** when the integer part starts with `0`: a leading zero can
- *     never be a thousands group, so `0.125` → 0.125 → 13 cents and
- *     `-0.500` → -50 cents (`0,005` → 0.5 cents → 1 cent);
- *   - 4+ digits after → decimal fraction, rounded half away from zero
- *     (`1,2345` → 1.2345 → 123 cents);
- * - one kind of separator, appearing twice or more → all occurrences are
- *   group separators (`1.234.567` → 123456700).
+ * - both separator kinds present → the last one is the decimal point and the
+ *   other kind groups thousands (`1.234,56`, `1,234.56`);
+ * - one kind, appearing twice or more → every occurrence groups thousands
+ *   (`1.234.567` → 1 234 567.00);
+ * - one separator, appearing once → **the decimal point**, whatever the digit
+ *   count: `10.500` → 10.50, `1,5` → 1.50, `,50` → 0.50, `1234,` → 1234.00.
+ *   This is how OFX defines `TRNAMT` and how the established Python parsers
+ *   (ofxparse, ofxtools) read it; real Brazilian exports never put a lone
+ *   thousands separator in an amount.
  *
  * Fractional digits beyond two (never emitted by real banks, tolerated here)
- * round half away from zero.
+ * round half away from zero; when a nonzero digit is dropped the sink gets
+ * an `amount-precision-lost` warning.
  *
- * Ambiguity: a single separator with exactly three digits after it and a
- * non-leading-zero integer part (`10.500`) is genuinely undecidable — a
- * Brazilian exporter may mean ten thousand reais, an American one ten and a
- * half. This module keeps the documented thousands reading (SPEC's "digit
- * count" rule) but reports an `amount-ambiguous` warning when the caller
- * supplies a warning sink, so the CLI/user can see the choice being made.
- * Callers that do not care (the fast path) simply omit the sink.
+ * `grouping: 'heuristic'` keeps the reading used before 2026-12: a single
+ * separator followed by exactly three digits and a non-leading-zero integer
+ * part (`10.500`, `2.500`) is a thousands group, reported as
+ * `amount-ambiguous`; a leading-zero integer part (`0.125`) is a decimal.
+ * That mode never reports `amount-precision-lost`.
  */
 
 /** Money as exact integer cents — never floats. */
@@ -46,10 +41,19 @@ export interface Money {
 /** Result of {@linkcode parseAmountToCents}: exact cents, or `undefined` when the value is not an amount. */
 export type AmountParseResult = bigint | undefined;
 
+/** How a lone separator is read: as the decimal point (`'spec'`, default) or by digit count (`'heuristic'`). */
+export type AmountGrouping = 'spec' | 'heuristic';
+
+/** Options for {@linkcode parseAmountToCents}. */
+export interface AmountParseOptions {
+  /** Separator reading; see the module comment. Default `'spec'`. */
+  grouping?: AmountGrouping;
+}
+
 /** A non-fatal observation made while interpreting an amount. */
 export interface AmountWarning {
   /** Stable machine-readable code. */
-  code: 'amount-ambiguous';
+  code: 'amount-ambiguous' | 'amount-precision-lost';
   /** Human-readable description of the interpretation that was chosen. */
   message: string;
 }
@@ -129,24 +133,47 @@ function stripAmount(raw: string): { digits: string; negative: boolean } | undef
 
 /**
  * Rounds `totalUnits / 10^scale` (a non-negative digit value) to cents (×100),
- * half up, in exact bigint math. Callers apply the sign.
+ * half up, in exact bigint math. Callers apply the sign. `onLoss` runs when a
+ * nonzero digit beyond the cents was dropped.
  */
-function scaledToCents(totalUnits: bigint, scale: number): bigint {
+function scaledToCents(totalUnits: bigint, scale: number, onLoss?: () => void): bigint {
   const scaleBase = 10n ** BigInt(scale);
   const scaled = totalUnits * 100n;
   const quotient = scaled / scaleBase;
   const remainder = scaled % scaleBase;
+  if (remainder !== 0n && onLoss !== undefined) {
+    onLoss();
+  }
   return remainder * 2n >= scaleBase ? quotient + 1n : quotient;
 }
 
 /**
  * Parses an OFX amount to exact integer cents, accepting every format real
  * Brazilian banks emit: `-1234.56`, `-1234,56`, `1.234,56`, `1,234.56`,
- * `+10`, `2.500` (grouped thousands), `R$ 1.234,56`, values with stray or
- * NBSP whitespace. Returns `undefined` when the value is not an amount —
- * the caller reports that as a warning.
+ * `+10`, `1.000.000` (grouped thousands), `R$ 1.234,56`, values with stray or
+ * NBSP whitespace. A lone separator is the decimal point (`10.500` → 1050
+ * cents) unless `options.grouping` is `'heuristic'`. Returns `undefined` when
+ * the value is not an amount — the caller reports that as a warning.
  */
-export function parseAmountToCents(raw: string, warn?: AmountWarningSink): AmountParseResult {
+export function parseAmountToCents(
+  raw: string,
+  warn?: AmountWarningSink,
+  options: AmountParseOptions = {},
+): AmountParseResult {
+  const heuristic = options.grouping === 'heuristic';
+  // Only the spec reading reports dropped digits (the heuristic mode keeps
+  // its pre-2026-12 behaviour exactly).
+  const onLoss =
+    warn === undefined || heuristic
+      ? undefined
+      : (): void => {
+          warn({
+            code: 'amount-precision-lost',
+            message:
+              `Amount ${JSON.stringify(raw)} has more than two decimal places; it was rounded ` +
+              'half away from zero to whole cents',
+          });
+        };
   const stripped = stripAmount(raw);
   if (stripped === undefined) {
     return undefined;
@@ -203,7 +230,7 @@ export function parseAmountToCents(raw: string, warn?: AmountWarningSink): Amoun
       intDigits += String.fromCharCode(code);
     }
     const total = BigInt((intDigits === '' ? '0' : intDigits) + fracRaw);
-    const cents = scaledToCents(total, fracRaw.length);
+    const cents = scaledToCents(total, fracRaw.length, onLoss);
     return stripped.negative ? -cents : cents;
   }
 
@@ -223,11 +250,17 @@ export function parseAmountToCents(raw: string, warn?: AmountWarningSink): Amoun
 
   // Exactly one separator. Nothing before it: a decimal value (`,50`, `.5`).
   if (intRaw === '') {
-    const cents = scaledToCents(BigInt(fracRaw), fracRaw.length);
+    const cents = scaledToCents(BigInt(fracRaw), fracRaw.length, onLoss);
     return stripped.negative ? -cents : cents;
   }
 
-  // Exactly one separator with an integer part: digit count decides.
+  // Spec reading: the lone separator is the decimal point.
+  if (!heuristic) {
+    const cents = scaledToCents(BigInt(intRaw + fracRaw), fracRaw.length, onLoss);
+    return stripped.negative ? -cents : cents;
+  }
+
+  // Heuristic reading, exactly one separator with an integer part: digit count decides.
   const fracLength = fracRaw.length;
   if (fracLength === 0 || (fracLength === 3 && !intRaw.startsWith('0'))) {
     // `1234,` or `1.234` / `2.500` — a (possibly trailing) thousands group.

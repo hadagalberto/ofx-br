@@ -58,7 +58,7 @@ type Money = { cents: bigint; currency: string; }  // never floats; also expose 
 
 ## Brazilian specifics (required)
 
-- **Amounts**: accept `-1234.56`, `-1234,56`, `1.234,56`, `1,234.56`, `+10`, spaces, `R$`; parse to integer cents (bigint) exactly. Ambiguity resolved by last separator + digit count; tested heavily.
+- **Amounts**: accept `-1234.56`, `-1234,56`, `1.234,56`, `1,234.56`, `+10`, spaces, `R$`; parse to integer cents (bigint) exactly. Two different separators: the last is the decimal point; a repeated separator groups thousands; a single separator is the decimal point (`10.500` → 10.50, as OFX and ofxparse/ofxtools read it), with `amount-precision-lost` when more than two decimals are rounded. `amountGrouping: 'heuristic'` keeps the pre-2026-12 "last separator + digit count" reading (`10.500` → 10 500.00, `amount-ambiguous`); tested heavily.
 - **Dates**: `YYYYMMDD`, `YYYYMMDDHHMMSS`, `YYYYMMDDHHMMSS.XXX`, with timezone `[-3:BRT]`, `[-03:EST]`, `[0:GMT]`, `[-3]`, missing tz (default `-03:00`, configurable).
   Invalid dates (e.g. `20240230`) → warning + best-effort or `undefined`, never NaN.
 - **Bank name resolution** from BANKID (COMPE code, 3 digits, zero-padded) using an embedded table of Brazilian banks (code, ISPB, short name) — include at least the 60 most common institutions (001 BB, 033 Santander, 077 Inter, 104 Caixa, 237 Bradesco, 260 Nu Pagamentos, 290 PagSeguro, 323 Mercado Pago, 336 C6, 341 Itaú, 380 PicPay, 748 Sicredi, 756 Sicoob, 208 BTG, 212 Original, 655 Votorantim, 422 Safra, 070 BRB, 041 Banrisul, 004 BNB, 021 Banestes, 403 Cora, 197 Stone, 102 XP, ...). Mark the table source and date in a comment.

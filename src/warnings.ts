@@ -82,6 +82,7 @@ export const WARNING_SEVERITY: Readonly<Record<WarningCode, WarningSeverity>> = 
   // Mapping.
   'invalid-amount': 'error',
   'amount-ambiguous': 'warning',
+  'amount-precision-lost': 'warning',
   'invalid-status-code': 'warning',
   'missing-dtposted': 'error',
   'missing-trntype': 'warning',

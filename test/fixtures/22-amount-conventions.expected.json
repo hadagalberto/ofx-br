@@ -1,5 +1,6 @@
 {
-  "options": {},
+  "comment": "Improvement P2-8 (2026-12): pinned to the pre-2026-12 'heuristic' amount reading, which this fixture documents (2.500 = two thousand five hundred, amount-ambiguous). test/amount-spec.test.ts checks the default 'spec' reading of the same file.",
+  "options": { "amountGrouping": "heuristic" },
   "document": {
     "header": {
       "OFXHEADER": "100",
