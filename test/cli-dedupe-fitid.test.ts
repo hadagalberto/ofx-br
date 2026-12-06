@@ -14,10 +14,10 @@
  * never taken from the CLI's own output. These tests spawn the built CLI.
  */
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { PROCESS_LIMITS, makeTestDirectory } from './process.js';
 
 const ROOT = join(import.meta.dirname, '..');
 const CLI = join(ROOT, 'dist', 'cli.js');
@@ -63,7 +63,7 @@ const NO_FITID_ROW =
 let dir = '';
 
 beforeAll(() => {
-  dir = mkdtempSync(join(tmpdir(), 'ofx-br-dedupe-'));
+  dir = makeTestDirectory('ofx-br-dedupe-');
   writeFileSync(join(dir, 'uber.ofx'), UBER);
   writeFileSync(join(dir, 'uber-copy.ofx'), UBER);
   writeFileSync(join(dir, 'nofitid-2.ofx'), statement([NO_FITID_ROW, NO_FITID_ROW]));
@@ -97,9 +97,9 @@ interface CliRun {
 /** Spawns the built CLI with CSV output and returns the data rows split on ','. */
 function runCsv(args: readonly string[]): CliRun {
   const result = spawnSync(process.execPath, [CLI, ...args, '--format', 'csv'], {
+    ...PROCESS_LIMITS,
     cwd: dir,
     encoding: 'utf8',
-    maxBuffer: 16 * 1024 * 1024,
   });
   if (result.error !== undefined) {
     throw result.error;

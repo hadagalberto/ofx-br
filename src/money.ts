@@ -30,6 +30,8 @@
  * That mode never reports `amount-precision-lost`.
  */
 
+import { quoteField } from './text.js';
+
 /** Money as exact integer cents — never floats. */
 export interface Money {
   /** Amount in minor units (centavos), exact. */
@@ -60,6 +62,10 @@ export interface AmountWarning {
 
 /** Optional sink for {@linkcode AmountWarning}s raised by amount parsing. */
 export type AmountWarningSink = (warning: AmountWarning) => void;
+
+// OFX 2.2 §3.2.9.1 limits the whole amount to 32 characters. Keep a
+// generous margin for nonstandard exports while bounding BigInt conversion.
+const MAX_INTEGER_DIGITS = 256;
 
 /** Characters stripped from amount values: ASCII whitespace, BOM and the Unicode spaces banks paste in. */
 function isAmountNoise(code: number): boolean {
@@ -132,19 +138,15 @@ function stripAmount(raw: string): { digits: string; negative: boolean } | undef
 }
 
 /**
- * Rounds `totalUnits / 10^scale` (a non-negative digit value) to cents (×100),
- * half up, in exact bigint math. Callers apply the sign. `onLoss` runs when a
- * nonzero digit beyond the cents was dropped.
+ * Converts unsigned decimal parts to cents. Only the third fractional digit
+ * determines rounding. The rest are scanned for a loss warning when needed.
  */
-function scaledToCents(totalUnits: bigint, scale: number, onLoss?: () => void): bigint {
-  const scaleBase = 10n ** BigInt(scale);
-  const scaled = totalUnits * 100n;
-  const quotient = scaled / scaleBase;
-  const remainder = scaled % scaleBase;
-  if (remainder !== 0n && onLoss !== undefined) {
+function decimalToCents(integer: string, fraction: string, onLoss?: () => void): bigint {
+  const cents = BigInt(integer + fraction.slice(0, 2).padEnd(2, '0'));
+  if (onLoss !== undefined && /[1-9]/.test(fraction.slice(2))) {
     onLoss();
   }
-  return remainder * 2n >= scaleBase ? quotient + 1n : quotient;
+  return fraction.charCodeAt(2) >= 0x35 ? cents + 1n : cents;
 }
 
 /**
@@ -170,7 +172,7 @@ export function parseAmountToCents(
           warn({
             code: 'amount-precision-lost',
             message:
-              `Amount ${JSON.stringify(raw)} has more than two decimal places; it was rounded ` +
+              `Amount ${quoteField(raw)} has more than two decimal places; it was rounded ` +
               'half away from zero to whole cents',
           });
         };
@@ -202,6 +204,14 @@ export function parseAmountToCents(
   if (digitCount === 0) {
     return undefined; // separators without a single digit (``, `,`, `.,`)
   }
+  const isDecimal =
+    (dots > 0 && commas > 0) ||
+    (dots + commas === 1 &&
+      !(heuristic && lastSep > 0 && digits.length - lastSep === 4 && !digits.startsWith('0')));
+  const integerDigits = isDecimal ? digitCount - (digits.length - lastSep - 1) : digitCount;
+  if (integerDigits > MAX_INTEGER_DIGITS) {
+    return undefined;
+  }
 
   // Plain integer (`10`, `+10`) — by far the most common fast path.
   if (dots === 0 && commas === 0) {
@@ -229,8 +239,7 @@ export function parseAmountToCents(
       }
       intDigits += String.fromCharCode(code);
     }
-    const total = BigInt((intDigits === '' ? '0' : intDigits) + fracRaw);
-    const cents = scaledToCents(total, fracRaw.length, onLoss);
+    const cents = decimalToCents(intDigits, fracRaw, onLoss);
     return stripped.negative ? -cents : cents;
   }
 
@@ -250,13 +259,13 @@ export function parseAmountToCents(
 
   // Exactly one separator. Nothing before it: a decimal value (`,50`, `.5`).
   if (intRaw === '') {
-    const cents = scaledToCents(BigInt(fracRaw), fracRaw.length, onLoss);
+    const cents = decimalToCents('', fracRaw, onLoss);
     return stripped.negative ? -cents : cents;
   }
 
   // Spec reading: the lone separator is the decimal point.
   if (!heuristic) {
-    const cents = scaledToCents(BigInt(intRaw + fracRaw), fracRaw.length, onLoss);
+    const cents = decimalToCents(intRaw, fracRaw, onLoss);
     return stripped.negative ? -cents : cents;
   }
 
@@ -270,7 +279,7 @@ export function parseAmountToCents(
       warn({
         code: 'amount-ambiguous',
         message:
-          `Amount ${JSON.stringify(raw)} has exactly three digits after a single ` +
+          `Amount ${quoteField(raw)} has exactly three digits after a single ` +
           `separator; it was read as a thousands group (${(BigInt(intRaw + fracRaw) * 100n).toString()} cents). ` +
           `A leading-zero integer part would instead be read as a decimal fraction`,
       });
@@ -280,8 +289,7 @@ export function parseAmountToCents(
   }
   // 1, 2 or 4+ digits after the separator (or a leading-zero integer part):
   // a decimal fraction.
-  const total = BigInt(intRaw + fracRaw);
-  const cents = scaledToCents(total, fracLength);
+  const cents = decimalToCents(intRaw, fracRaw);
   return stripped.negative ? -cents : cents;
 }
 

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Independent audit
+
+- Preserve statements, empty SGML fields, balance lines and distinct accounts during recovery
+  and merging. Compare merged period bounds by instant.
+- Report damaged headers, XML character references, UTF-16 sequences and investment records
+  with source locations where available.
+- Validate date and timezone syntax, bound integer amount parsing and keep rounding exact.
+- Escape more spreadsheet formula prefixes, quote custom CSV headers and test the README
+  examples against synthetic statements.
+
 ### 2026-12 improvements
 
 See [docs/IMPROVEMENTS-2026-12.md](docs/IMPROVEMENTS-2026-12.md) for the item-by-item status.

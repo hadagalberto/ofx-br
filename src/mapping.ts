@@ -38,7 +38,7 @@ import type {
 } from './model.js';
 import type { Money } from './money.js';
 import type { SgmlElement } from './sgml/tree.js';
-import { offsetToLineColumn } from './text.js';
+import { advanceLineColumn, offsetToLineColumn, quoteField } from './text.js';
 import type { ParseWarning } from './types.js';
 import { stagePolicy, WARNING_SEVERITY } from './warnings.js';
 import type { StrictPolicy, WarningSeverity } from './warnings.js';
@@ -51,6 +51,8 @@ export type MappingWarningCode =
   | 'amount-precision-lost'
   | 'invalid-status-code'
   | 'missing-dtposted'
+  | 'missing-dttrade'
+  | 'missing-investment-transaction'
   | 'missing-trntype'
   | 'missing-account-id'
   | 'missing-currency'
@@ -152,48 +154,19 @@ class WarningSink {
   finish(endOffset: number): ParseWarning[] {
     this.pending.sort((a, b) => a.offset - b.offset);
     const warnings: ParseWarning[] = [];
-    const text = this.text;
-    let scanned = 0;
-    let line = 1;
-    let lineStart = 0;
+    const cursor = { scanned: 0, line: 1, lineStart: 0 };
     for (const entry of this.pending) {
-      if (entry.offset < scanned) {
-        // Defensive: can only happen for out-of-order input, never produced here.
-        const resolved = offsetToLineColumn(text, entry.offset);
-        warnings.push({
-          code: entry.code,
-          message: entry.message,
-          line: resolved.line,
-          column: resolved.column,
-        });
-        continue;
-      }
-      for (let i = scanned; i < entry.offset; i++) {
-        if (text.charCodeAt(i) === 0x0a) {
-          line++;
-          lineStart = i + 1;
-        }
-      }
-      scanned = entry.offset;
       warnings.push({
         code: entry.code,
         message: entry.message,
-        line,
-        column: entry.offset - lineStart + 1,
+        ...advanceLineColumn(this.text, entry.offset, cursor),
       });
     }
     if (this.suppressed > 0) {
-      for (let i = scanned; i < endOffset; i++) {
-        if (text.charCodeAt(i) === 0x0a) {
-          line++;
-          lineStart = i + 1;
-        }
-      }
       warnings.push({
         code: 'warnings-truncated',
         message: `${this.suppressed} further problem(s) were found and repaired, but not reported (warning limit of ${MAX_WARNINGS} reached)`,
-        line,
-        column: Math.max(1, endOffset - lineStart + 1),
+        ...advanceLineColumn(this.text, endOffset, cursor),
       });
     }
     return warnings;
@@ -274,6 +247,25 @@ function hashTransaction(stmttrn: SgmlElement): string {
   return `hash-${fnv64Hex(raw)}`;
 }
 
+/** Preserves the smallest available suffix without rescanning used ids. */
+class TransactionIds {
+  private readonly used = new Set<string>();
+  private readonly nextSuffix = new Map<string, number>();
+
+  allocate(base: string): string {
+    let id = base;
+    if (this.used.has(id)) {
+      let suffix = this.nextSuffix.get(base) ?? 2;
+      do {
+        id = `${base}#${suffix++}`;
+      } while (this.used.has(id));
+      this.nextSuffix.set(base, suffix);
+    }
+    this.used.add(id);
+    return id;
+  }
+}
+
 /** Relays amount-interpretation warnings (e.g. `10.500`) into the mapping sink. */
 function amountWarnings(sink: WarningSink, offset: number): (warning: AmountWarning) => void {
   return (warning: AmountWarning) => {
@@ -308,15 +300,14 @@ function mapDate(
 function mapSignOn(sonrs: SgmlElement, sink: WarningSink, defaultOffsetMinutes: number): SignOn {
   const status = firstChild(sonrs, 'STATUS');
   const rawCode = status !== undefined ? childText(status, 'CODE') : undefined;
-  let statusCode = 0;
-  if (rawCode === undefined || !/^\d+$/.test(rawCode)) {
+  const code = rawCode !== undefined && /^\d+$/.test(rawCode) ? Number(rawCode) : NaN;
+  const validCode = Number.isSafeInteger(code);
+  if (!validCode) {
     sink.add(
       'invalid-status-code',
-      `Sign-on status code ${JSON.stringify(rawCode ?? '')} is missing or not a number; used 0`,
+      `Sign-on status code ${quoteField(rawCode ?? '')} is missing or not a safe integer; used 0`,
       status?.offset ?? sonrs.offset,
     );
-  } else {
-    statusCode = Number.parseInt(rawCode, 10);
   }
   const severitySource = status ?? sonrs;
   const severity = childText(severitySource, 'SEVERITY') ?? '';
@@ -331,7 +322,7 @@ function mapSignOn(sonrs: SgmlElement, sink: WarningSink, defaultOffsetMinutes: 
   const org = fi !== undefined ? cleanText(childText(fi, 'ORG')) : undefined;
   const fid = fi !== undefined ? cleanText(childText(fi, 'FID')) : undefined;
 
-  const signOn: SignOn = { statusCode, severity };
+  const signOn: SignOn = { statusCode: validCode ? code : 0, severity };
   if (serverDate.iso !== undefined) {
     signOn.serverDate = serverDate.iso;
   }
@@ -416,7 +407,7 @@ function mapBalance(
   if (cents === undefined) {
     sink.add(
       'invalid-amount',
-      `Balance amount ${JSON.stringify(rawAmount)} could not be parsed; the balance was skipped`,
+      `Balance amount ${quoteField(rawAmount)} could not be parsed; the balance was skipped`,
       element.offset,
     );
     return undefined;
@@ -523,7 +514,7 @@ function mapTransaction(
   context: StatementContext,
   sink: WarningSink,
   defaultOffsetMinutes: number,
-  seenIds: ReadonlySet<string>,
+  ids: TransactionIds,
 ): Transaction | undefined {
   // A leaf repeated inside one STMTTRN is a broken export: the first value
   // wins, but the discarded copy must be reported instead of silently lost
@@ -554,7 +545,7 @@ function mapTransaction(
   if (cents === undefined) {
     sink.add(
       'invalid-amount',
-      `Transaction amount ${JSON.stringify(rawAmount ?? '')} is missing or could not be parsed; the transaction was skipped`,
+      `Transaction amount ${quoteField(rawAmount ?? '')} is missing or could not be parsed; the transaction was skipped`,
       amountElement?.offset ?? stmttrn.offset,
     );
     return undefined;
@@ -622,20 +613,13 @@ function mapTransaction(
     );
   }
   const baseId = fitid ?? hashTransaction(stmttrn);
-  let id = baseId;
-  if (seenIds.has(baseId)) {
-    let suffix = 2;
-    while (seenIds.has(`${baseId}#${suffix}`)) {
-      suffix++;
-    }
-    id = `${baseId}#${suffix}`;
-    if (fitid !== undefined) {
-      sink.add(
-        'duplicate-fitid',
-        `Duplicate FITID ${JSON.stringify(fitid)} within the statement; the transaction id was made unique as ${JSON.stringify(id)}`,
-        stmttrn.offset,
-      );
-    }
+  const id = ids.allocate(baseId);
+  if (id !== baseId && fitid !== undefined) {
+    sink.add(
+      'duplicate-fitid',
+      `Duplicate FITID ${quoteField(fitid)} within the statement; the transaction id was made unique as ${quoteField(id)}`,
+      stmttrn.offset,
+    );
   }
 
   const transaction: Transaction = {
@@ -750,7 +734,7 @@ function mapStatement(
   const transactions: Transaction[] = [];
   const balanceLines: BalanceLine[] = [];
   if (tranList !== undefined) {
-    const seenIds = new Set<string>();
+    const ids = new TransactionIds();
     for (const stmttrn of childrenNamed(tranList, 'STMTTRN')) {
       if (!context.keepBalanceLines) {
         const balanceLine = mapBalanceLine(stmttrn, context, currency, sink, defaultOffsetMinutes);
@@ -765,11 +749,10 @@ function mapStatement(
         context,
         sink,
         defaultOffsetMinutes,
-        seenIds,
+        ids,
       );
       if (transaction !== undefined) {
         transactions.push(transaction);
-        seenIds.add(transaction.id);
       }
     }
   }
@@ -807,14 +790,12 @@ function mapStatement(
   return statement;
 }
 
-/** Maps one `STMTTRNRS`/`CCSTMTTRNRS` into zero or more statements. */
-function mapStatementResponse(
+/** Finds a statement body and reports response status for each statement type. */
+function statementResponses(
   trnrs: SgmlElement,
-  context: StatementContext,
+  responseName: string,
   sink: WarningSink,
-  defaultOffsetMinutes: number,
-): Statement[] {
-  const responseName = context.kind === 'bank' ? 'STMTRS' : 'CCSTMTRS';
+): SgmlElement[] {
   const responses = childrenNamed(trnrs, responseName);
   const status = firstChild(trnrs, 'STATUS');
   const rawCode = status !== undefined ? childText(status, 'CODE') : undefined;
@@ -837,7 +818,20 @@ function mapStatementResponse(
       status?.offset ?? trnrs.offset,
     );
   }
-  return responses.map((response) => mapStatement(response, context, sink, defaultOffsetMinutes));
+  return responses;
+}
+
+/** Maps one `STMTTRNRS`/`CCSTMTTRNRS` into zero or more statements. */
+function mapStatementResponse(
+  trnrs: SgmlElement,
+  context: StatementContext,
+  sink: WarningSink,
+  defaultOffsetMinutes: number,
+): Statement[] {
+  const responseName = context.kind === 'bank' ? 'STMTRS' : 'CCSTMTRS';
+  return statementResponses(trnrs, responseName, sink).map((response) =>
+    mapStatement(response, context, sink, defaultOffsetMinutes),
+  );
 }
 
 // ---------------------------------------------------------------- investments
@@ -878,22 +872,23 @@ function mapTrade(
   if (cents === undefined) {
     sink.add(
       'invalid-amount',
-      `Trade total ${JSON.stringify(rawTotal ?? '')} in <${type}> is missing or could not be ` +
+      `Trade total ${quoteField(rawTotal ?? '')} in <${type}> is missing or could not be ` +
         'parsed; the trade was skipped',
       totalElement?.offset ?? element.offset,
     );
     return undefined;
   }
   const invtran = firstChild(inner, 'INVTRAN');
-  const tradeDate =
-    invtran === undefined
-      ? undefined
-      : mapDate(
-          childText(invtran, 'DTTRADE'),
-          firstChild(invtran, 'DTTRADE'),
-          sink,
-          defaultOffsetMinutes,
-        ).iso;
+  const dateElement = invtran === undefined ? undefined : firstChild(invtran, 'DTTRADE');
+  const rawDate = dateElement?.text;
+  if (rawDate === undefined) {
+    sink.add(
+      'missing-dttrade',
+      `Trade <${type}> has no <DTTRADE>; tradeDate is recorded as empty`,
+      dateElement?.offset ?? invtran?.offset ?? element.offset,
+    );
+  }
+  const tradeDate = mapDate(rawDate, dateElement, sink, defaultOffsetMinutes, 'error').iso;
   const trade: Trade = { type, tradeDate: tradeDate ?? '', total: { cents, currency } };
   const fitid = invtran === undefined ? undefined : cleanText(childText(invtran, 'FITID'));
   if (fitid !== undefined) {
@@ -957,17 +952,28 @@ function mapInvestmentStatement(
   const transactions: Transaction[] = [];
   const trades: Trade[] = [];
   if (tranList !== undefined) {
-    const seenIds = new Set<string>();
+    const ids = new TransactionIds();
     for (const child of tranList.children) {
       if (child.name === 'INVBANKTRAN') {
         const stmttrn = firstChild(child, 'STMTTRN');
-        const transaction =
-          stmttrn === undefined
-            ? undefined
-            : mapTransaction(stmttrn, currency, context, sink, defaultOffsetMinutes, seenIds);
+        if (stmttrn === undefined) {
+          sink.add(
+            'missing-investment-transaction',
+            'No <STMTTRN> in <INVBANKTRAN>; the cash movement was skipped',
+            child.offset,
+          );
+          continue;
+        }
+        const transaction = mapTransaction(
+          stmttrn,
+          currency,
+          context,
+          sink,
+          defaultOffsetMinutes,
+          ids,
+        );
         if (transaction !== undefined) {
           transactions.push(transaction);
-          seenIds.add(transaction.id);
         }
       } else if (isTradeType(child.name)) {
         const trade = mapTrade(child, child.name, currency, context, sink, defaultOffsetMinutes);
@@ -990,7 +996,7 @@ function mapInvestmentStatement(
     if (cents === undefined) {
       sink.add(
         'invalid-amount',
-        `Available cash ${JSON.stringify(rawCash)} could not be parsed; the balance was skipped`,
+        `Available cash ${quoteField(rawCash)} could not be parsed; the balance was skipped`,
         cash.offset,
       );
     } else {
@@ -1017,16 +1023,7 @@ function mapInvestmentResponse(
   sink: WarningSink,
   defaultOffsetMinutes: number,
 ): Statement[] {
-  const responses = childrenNamed(trnrs, 'INVSTMTRS');
-  if (responses.length === 0) {
-    sink.add(
-      'statement-error',
-      `No <INVSTMTRS> aggregate in <${trnrs.name}>; the statement was skipped`,
-      trnrs.offset,
-    );
-    return [];
-  }
-  return responses.map((response) =>
+  return statementResponses(trnrs, 'INVSTMTRS', sink).map((response) =>
     mapInvestmentStatement(response, context, sink, defaultOffsetMinutes),
   );
 }
@@ -1085,25 +1082,25 @@ export function mapDocument(root: SgmlElement, options: MappingOptions): Mapping
       continue;
     }
     if (element.name === 'STMTTRNRS') {
-      statements.push(
-        ...mapStatementResponse(
-          element,
-          { kind: 'bank', verifyBalance, keepBalanceLines, amountGrouping },
-          sink,
-          defaultOffsetMinutes,
-        ),
-      );
+      for (const statement of mapStatementResponse(
+        element,
+        { kind: 'bank', verifyBalance, keepBalanceLines, amountGrouping },
+        sink,
+        defaultOffsetMinutes,
+      )) {
+        statements.push(statement);
+      }
       continue;
     }
     if (includeInvestments && element.name === 'INVSTMTTRNRS') {
-      statements.push(
-        ...mapInvestmentResponse(
-          element,
-          { kind: 'investment', verifyBalance, keepBalanceLines, amountGrouping },
-          sink,
-          defaultOffsetMinutes,
-        ),
-      );
+      for (const statement of mapInvestmentResponse(
+        element,
+        { kind: 'investment', verifyBalance, keepBalanceLines, amountGrouping },
+        sink,
+        defaultOffsetMinutes,
+      )) {
+        statements.push(statement);
+      }
       continue;
     }
     if (
@@ -1124,14 +1121,14 @@ export function mapDocument(root: SgmlElement, options: MappingOptions): Mapping
       continue;
     }
     if (element.name === 'CCSTMTTRNRS') {
-      statements.push(
-        ...mapStatementResponse(
-          element,
-          { kind: 'creditcard', verifyBalance, keepBalanceLines, amountGrouping },
-          sink,
-          defaultOffsetMinutes,
-        ),
-      );
+      for (const statement of mapStatementResponse(
+        element,
+        { kind: 'creditcard', verifyBalance, keepBalanceLines, amountGrouping },
+        sink,
+        defaultOffsetMinutes,
+      )) {
+        statements.push(statement);
+      }
       continue;
     }
     for (let i = element.children.length - 1; i >= 0; i--) {

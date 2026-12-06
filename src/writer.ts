@@ -201,16 +201,21 @@ function writeStatement(out: Emitter, statement: Statement): void {
   out.date('DTEND', statement.period.end);
   // A balance line goes before the first transaction of a later day, which
   // keeps "Saldo do dia" after that day's movements.
-  const pending = [...(statement.balanceLines ?? [])];
+  const pending = statement.balanceLines ?? [];
+  let nextLine = 0;
   for (const transaction of statement.transactions) {
-    while (pending[0] !== undefined && dayOf(pending[0].date) < dayOf(transaction.postedAt)) {
-      writeBalanceLine(out, pending[0]);
-      pending.shift();
+    let line = pending[nextLine];
+    while (line !== undefined && dayOf(line.date) < dayOf(transaction.postedAt)) {
+      writeBalanceLine(out, line);
+      line = pending[++nextLine];
     }
     writeTransaction(out, transaction);
   }
-  for (const line of pending) {
-    writeBalanceLine(out, line);
+  for (; nextLine < pending.length; nextLine++) {
+    const line = pending[nextLine];
+    if (line !== undefined) {
+      writeBalanceLine(out, line);
+    }
   }
   out.close('BANKTRANLIST');
   writeBalance(out, 'LEDGERBAL', statement.ledgerBalance);

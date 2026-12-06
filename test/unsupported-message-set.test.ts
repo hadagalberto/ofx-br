@@ -4,10 +4,10 @@
  * hand-counted from the inline documents below.
  */
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { PROCESS_LIMITS, makeTestDirectory } from './process.js';
 import { OfxParseError, parse } from '../src/index.js';
 
 const HEADER = [
@@ -88,7 +88,7 @@ describe('P1-5: the CLI fails on a file whose only content is unsupported', () =
   let dir = '';
 
   beforeAll(() => {
-    dir = mkdtempSync(join(tmpdir(), 'ofx-br-unsupported-'));
+    dir = makeTestDirectory('ofx-br-unsupported-');
     writeFileSync(join(dir, 'inv.ofx'), INV_ONLY);
     writeFileSync(join(dir, 'both.ofx'), BANK_AND_INV);
   });
@@ -99,6 +99,7 @@ describe('P1-5: the CLI fails on a file whose only content is unsupported', () =
 
   function run(args: readonly string[]): { status: number; stderr: string } {
     const result = spawnSync(process.execPath, [CLI, ...args, '--format', 'csv'], {
+      ...PROCESS_LIMITS,
       cwd: dir,
       encoding: 'utf8',
     });

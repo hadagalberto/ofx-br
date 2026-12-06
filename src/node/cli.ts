@@ -60,7 +60,7 @@ Options:
   --strict=all   Fail on the first problem of any severity.
   --tz OFFSET    Default offset for dates without one (default -03:00);
                  decimals such as +5.5 mean +05:30. Invalid values exit 2.
-  --merge        Combine all files into one document per account (implies --dedupe).
+  --merge        Combine all files into one document, one statement per account (implies --dedupe).
   --dedupe       Drop rows an earlier file already lists (account + FITID + amount +
                  date; account + date + amount + description without a FITID).
                  Rows inside one file are never dropped; repeats get a
@@ -328,13 +328,13 @@ function errorMessage(error: unknown): string {
 /** Statements describing the same account are one dedupe/merge group. */
 function accountKey(statement: Statement): string {
   const account = statement.account;
-  return [
+  return JSON.stringify([
     statement.kind,
     statement.currency,
     account.bankId ?? '',
     account.branchId ?? '',
     account.accountId,
-  ].join('|');
+  ]);
 }
 
 /**
@@ -355,9 +355,9 @@ function transactionKey(statement: Statement, transaction: Transaction): string 
   const account = accountKey(statement);
   const cents = transaction.amount.cents.toString();
   if (transaction.fitid !== undefined) {
-    return ['fitid', account, transaction.fitid, cents, transaction.postedAt].join('|');
+    return JSON.stringify(['fitid', account, transaction.fitid, cents, transaction.postedAt]);
   }
-  return ['content', account, transaction.postedAt, cents, transaction.description].join('|');
+  return JSON.stringify(['content', account, transaction.postedAt, cents, transaction.description]);
 }
 
 function duplicateWarning(file: string, id: string): WarningEntry {
@@ -419,7 +419,9 @@ function dedupeFiles(files: readonly ParsedFile[]): TransformResult {
       }
       statements.push({ ...statement, transactions });
     }
-    result.warnings.push(...fileWarnings);
+    for (const warning of fileWarnings) {
+      result.warnings.push(warning);
+    }
     result.files.push(
       fileWarnings.length === 0
         ? parsed
@@ -445,13 +447,14 @@ function latestBalance<T extends Balance>(
   pick: (statement: Statement) => T | undefined,
 ): T | undefined {
   let best: T | undefined;
-  let bestEnd = '';
+  let bestEnd = Number.NEGATIVE_INFINITY;
   for (const statement of statements) {
     const balance = pick(statement);
     if (balance === undefined) {
       continue;
     }
-    const end = statement.period.end ?? balance.date ?? '';
+    const rawEnd = statement.period.end ?? balance.date;
+    const end = rawEnd === undefined ? Number.NEGATIVE_INFINITY : Date.parse(rawEnd);
     if (best === undefined || end > bestEnd) {
       best = balance;
       bestEnd = end;
@@ -471,19 +474,21 @@ function mergeGroup(group: readonly Statement[]): Statement {
   for (const statement of group) {
     const from = statement.period.start;
     const to = statement.period.end;
-    if (from !== undefined && (start === undefined || from < start)) {
+    if (from !== undefined && (start === undefined || Date.parse(from) < Date.parse(start))) {
       start = from;
     }
-    if (to !== undefined && (end === undefined || to > end)) {
+    if (to !== undefined && (end === undefined || Date.parse(to) > Date.parse(end))) {
       end = to;
     }
   }
+  const balanceLines = group.flatMap((statement) => statement.balanceLines ?? []);
   return {
     ...first,
     period: { start, end },
     ledgerBalance: latestBalance(group, (statement) => statement.ledgerBalance),
     availableBalance: latestBalance(group, (statement) => statement.availableBalance),
     transactions: group.flatMap((statement) => statement.transactions),
+    ...(balanceLines.length > 0 ? { balanceLines } : {}),
   };
 }
 
@@ -522,7 +527,9 @@ function mergeFiles(files: readonly ParsedFile[]): TransformResult {
       encoding = parsed.document.encoding;
     }
     signOn ??= parsed.document.signOn;
-    allWarnings.push(...parsed.document.warnings);
+    for (const warning of parsed.document.warnings) {
+      allWarnings.push(warning);
+    }
   }
 
   return {
@@ -652,7 +659,9 @@ export function runCli(argv: readonly string[], io: CliIO): number {
   if (args.merge || args.dedupe) {
     const result = args.merge ? mergeFiles(files) : dedupeFiles(files);
     transformed = result.files;
-    warningLog.push(...result.warnings);
+    for (const warning of result.warnings) {
+      warningLog.push(warning);
+    }
   }
 
   const output = render(

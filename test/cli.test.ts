@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { makeTestDirectory } from './process.js';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   CLI_HELP,
@@ -448,7 +448,7 @@ describe('runCli', () => {
 
 describe('createNodeCliIO (real filesystem)', () => {
   it('reads and writes files on disk', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'ofx-br-cli-'));
+    const dir = makeTestDirectory('ofx-br-cli-');
     try {
       const file = join(dir, 'stmt.ofx');
       const out = join(dir, 'out.json');

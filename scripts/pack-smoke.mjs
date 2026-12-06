@@ -3,21 +3,34 @@
 // consumer uses it — an ESM import, a CommonJS require and the `ofx-br` bin.
 // Run after `npm run build` (packing skips the `prepare` build): `node scripts/pack-smoke.mjs`.
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, join, relative, resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
-const work = mkdtempSync(join(tmpdir(), 'ofx-br-pack-'));
+const scratch = join(root, 'tmp');
+mkdirSync(scratch, { recursive: true });
+const work = mkdtempSync(join(scratch, 'ofx-br-pack-'));
 const windows = process.platform === 'win32';
 
 /** Runs a command; npm is a .cmd shim on Windows, so it needs a shell there. */
-function run(command, args, cwd) {
+function run(command, args, cwd, batch = false) {
+  if (batch) {
+    // Batch invocations use fixed commands and repository-relative paths.
+    // Check the tokens before composing cmd.exe's single command argument.
+    const words = [command, ...args];
+    if (words.some((word) => !/^[a-z\d_./\\-]+$/i.test(word))) {
+      throw new Error('Unexpected character in packaging smoke command');
+    }
+    command = 'cmd.exe';
+    args = ['/d', '/c', words.join(' ')];
+  }
   return execFileSync(command, args, {
     cwd,
     encoding: 'utf8',
-    shell: windows && command === 'npm',
-    stdio: ['ignore', 'pipe', 'inherit'],
+    windowsVerbatimArguments: batch,
+    timeout: 45_000,
+    maxBuffer: 1024 * 1024,
+    windowsHide: true,
   });
 }
 
@@ -34,16 +47,17 @@ try {
   // Some npm versions still run `prepare` (the build) during `npm pack` and
   // print its log on stdout before the JSON: parse from the JSON array on.
   const packOutput = run(
-    'npm',
-    ['pack', '--json', '--ignore-scripts', '--pack-destination', work],
+    windows ? 'npm.cmd' : 'npm',
+    ['pack', '--offline', '--json', '--ignore-scripts', '--pack-destination', relative(root, work)],
     root,
+    windows,
   );
   const jsonStart = packOutput.search(/^\[/m);
   if (jsonStart === -1) {
     throw new Error(`npm pack printed no JSON: ${packOutput}`);
   }
   const packed = JSON.parse(packOutput.slice(jsonStart));
-  const tarball = join(work, packed[0].filename);
+  const tarball = `../${basename(packed[0].filename)}`;
   const files = packed[0].files.map((file) => file.path);
   if (files.some((file) => file.endsWith('.map'))) {
     throw new Error(`the tarball ships source maps: ${files.join(', ')}`);
@@ -51,9 +65,14 @@ try {
   console.log(`ok - packed ${packed[0].filename} (${files.length} files, no source maps)`);
 
   const consumer = join(work, 'consumer');
-  run(process.execPath, ['-e', `require('node:fs').mkdirSync(${JSON.stringify(consumer)})`], work);
+  mkdirSync(consumer);
   writeFileSync(join(consumer, 'package.json'), '{"name":"consumer","private":true}\n');
-  run('npm', ['install', '--no-audit', '--no-fund', '--ignore-scripts', tarball], consumer);
+  run(
+    windows ? 'npm.cmd' : 'npm',
+    ['install', '--offline', '--no-audit', '--no-fund', '--ignore-scripts', tarball],
+    consumer,
+    windows,
+  );
 
   const sample =
     'OFXHEADER:100\\nDATA:OFXSGML\\nVERSION:102\\n\\n<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>BRL' +
@@ -78,8 +97,8 @@ try {
   check('CJS require', run(process.execPath, ['cjs.cjs'], consumer), 'ITAÚ UNIBANCO S.A. -1590');
 
   // Not `npx ofx-br --help`: in an empty project that can print npm's own help.
-  const bin = join(consumer, 'node_modules', '.bin', windows ? 'ofx-br.cmd' : 'ofx-br');
-  const help = execFileSync(bin, ['--help'], { encoding: 'utf8', shell: windows });
+  const bin = windows ? '.\\node_modules\\.bin\\ofx-br.cmd' : './node_modules/.bin/ofx-br';
+  const help = run(bin, ['--help'], consumer, windows);
   check('ofx-br --help', help, '--keep-balance-lines');
 } finally {
   rmSync(work, { recursive: true, force: true });
