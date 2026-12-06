@@ -98,6 +98,34 @@ describe('P2-11: investment statements', () => {
     );
   });
 
+  it('reports missing dates and cash records in investment responses', () => {
+    // OFX 2.2 §13.9.2.3–4.1 requires STMTTRN in INVBANKTRAN and DTTRADE in INVTRAN.
+    // https://financialdataexchange.org/common/Uploaded%20files/OFX%20files/OFX%202.2.pdf#page=478
+    const noDate = BUY.replace('<DTTRADE>20240110', '');
+    const options = { includeInvestments: true } as const;
+    const source = investment(noDate + '<INVBANKTRAN><SUBACCTFUND>CASH</INVBANKTRAN>');
+    const doc = parse(source, options);
+    expect(doc.statements[0]?.transactions).toEqual([]);
+    expect(doc.statements[0]?.trades).toMatchObject([
+      { type: 'BUYSTOCK', tradeDate: '', total: { cents: -351200n } },
+    ]);
+    expect(doc.warnings.map(({ code }) => code)).toEqual([
+      'missing-dttrade',
+      'missing-investment-transaction',
+    ]);
+    expect(() => parse(source, { ...options, strict: true })).toThrow(
+      expect.objectContaining({ code: 'missing-dttrade' }),
+    );
+    const invalid = investment(BUY.replace('20240110', '20240199'));
+    expect(() => parse(invalid, { ...options, strict: true })).toThrow(
+      expect.objectContaining({ code: 'date-clamped' }),
+    );
+    const status = investment(CASH).replace('<CODE>0', '<CODE>2000');
+    expect(parse(status, options).warnings.map(({ code }) => code)).toEqual([
+      'statement-status-error',
+    ]);
+  });
+
   it('reports a missing account id and an INVSTMTTRNRS without INVSTMTRS', () => {
     const noAccount = investment(CASH).replace('<ACCTID>INV-123', '');
     expect(parse(noAccount, { includeInvestments: true }).warnings.map((w) => w.code)).toEqual([

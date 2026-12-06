@@ -75,7 +75,8 @@ describe('parseOfxHeader — OFX 1.x key:value', () => {
     const text = 'OFXHEADER:100\r\n\0\0VERSION:102\r\n\r\n' + OFX_BODY;
     const result = parseOfxHeader(text);
     expect(result.header.VERSION).toBe('102');
-    expect(result.warnings).toEqual([]);
+    // NUL is stripped for recovery and reported with its original location.
+    expect(result.warnings).toMatchObject([{ code: 'nul-byte', line: 2, column: 1 }]);
   });
 
   it('stops the header at the first unrecognized line', () => {

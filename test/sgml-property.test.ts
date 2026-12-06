@@ -16,7 +16,7 @@ describe('lenient parsing is total (property tests)', () => {
       fc.property(fc.string({ maxLength: 1000 }), (text) => {
         expect(() => parseSgml(text)).not.toThrow();
       }),
-      { numRuns: 300 },
+      { seed: 0x6f6678, numRuns: 300 },
     );
   });
 
@@ -26,7 +26,7 @@ describe('lenient parsing is total (property tests)', () => {
         const text = String.fromCharCode(...codes);
         expect(() => parseSgml(text)).not.toThrow();
       }),
-      { numRuns: 300 },
+      { seed: 0x6f6678, numRuns: 300 },
     );
   });
 
@@ -42,7 +42,7 @@ describe('lenient parsing is total (property tests)', () => {
           });
         }).not.toThrow();
       }),
-      { numRuns: 300 },
+      { seed: 0x6f6678, numRuns: 300 },
     );
   });
 
@@ -58,7 +58,7 @@ describe('lenient parsing is total (property tests)', () => {
       fc.property(fc.integer({ min: 0, max: body.length }), (cut) => {
         expect(() => parseSgml(body.slice(0, cut))).not.toThrow();
       }),
-      { numRuns: 400 },
+      { seed: 0x6f6678, numRuns: 400 },
     );
   });
 });
@@ -161,7 +161,7 @@ describe('well-formed documents round-trip (property tests)', () => {
           children: trees.map(expectedShape),
         });
       }),
-      { numRuns: 150 },
+      { seed: 0x6f6678, numRuns: 150 },
     );
   });
 
@@ -171,7 +171,7 @@ describe('well-formed documents round-trip (property tests)', () => {
         const doc = trees.map(serializeTree).join('');
         expect(() => parseSgml(doc, { strict: true })).not.toThrow();
       }),
-      { numRuns: 150 },
+      { seed: 0x6f6678, numRuns: 150 },
     );
   });
 });

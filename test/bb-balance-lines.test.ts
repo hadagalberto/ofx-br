@@ -16,6 +16,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { PROCESS_LIMITS } from './process.js';
 import { parse, parseBuffer } from '../src/index.js';
 
 const FIXTURE = join(import.meta.dirname, 'fixtures', '39-bb-balance-lines.ofx');
@@ -129,6 +130,7 @@ describe('P1-3: --keep-balance-lines CLI flag', () => {
 
   function csvRows(args: readonly string[]): number {
     const result = spawnSync(process.execPath, [CLI, FIXTURE, '--format', 'csv', ...args], {
+      ...PROCESS_LIMITS,
       encoding: 'utf8',
     });
     expect(result.status).toBe(0);

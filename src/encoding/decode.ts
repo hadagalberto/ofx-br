@@ -24,6 +24,7 @@ export type EncodingWarningCode =
   | 'latin1-c1-repaired'
   | 'unsupported-charset'
   | 'truncated-utf16'
+  | 'invalid-utf16'
   | 'truncated-utf32'
   | 'invalid-utf32';
 
@@ -100,6 +101,14 @@ export function decodeOfx(bytes: Uint8Array): DecodeResult {
           warn(
             'truncated-utf16',
             `Dropped ${result.droppedBytes} trailing byte(s) while decoding UTF-16.`,
+          ),
+        );
+      }
+      if (result.invalidUnits > 0) {
+        warnings.push(
+          warn(
+            'invalid-utf16',
+            `Replaced ${result.invalidUnits} isolated UTF-16 surrogate(s) with U+FFFD.`,
           ),
         );
       }

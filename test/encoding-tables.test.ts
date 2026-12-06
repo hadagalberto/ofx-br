@@ -93,24 +93,19 @@ const utf8Oracle = whatwgDecoder('utf-8', [
 ]);
 
 /**
- * Registers an OPTIONAL cross-check. When the runtime decoder is missing or
- * non-conformant we skip only this one test, log the reason, and leave the
- * hard-coded assertions (which always run) as the source of truth.
+ * Cross-checks with TextDecoder when its implementation agrees with WHATWG.
+ * Node builds with different ICU providers can disagree on C1 bytes, so
+ * use the official index in that case.
  */
 function crossCheck(
   name: string,
   oracle: TextDecoder | undefined,
-  check: (decoder: TextDecoder) => void,
+  check: (decode: (bytes: Uint8Array) => string) => void,
+  fallback = (bytes: Uint8Array): string =>
+    Array.from(bytes, (byte) => EXPECTED_WINDOWS_1252_ALL_BYTES.charAt(byte)).join(''),
 ): void {
-  if (oracle === undefined) {
-    console.log(
-      `[encoding-tables] skipped ${name}: runtime TextDecoder is unavailable or not WHATWG-compliant; hard-coded assertions still ran.`,
-    );
-  }
-  it.skipIf(oracle === undefined)(name, () => {
-    if (oracle !== undefined) {
-      check(oracle);
-    }
+  it(name, () => {
+    check(oracle === undefined ? fallback : (bytes) => oracle.decode(bytes));
   });
 }
 
@@ -139,8 +134,8 @@ describe('windows-1252 table', () => {
   crossCheck(
     'cross-checks all bytes with a WHATWG-compliant TextDecoder',
     windows1252Oracle,
-    (d) => {
-      expect(decodeSingleByte(ALL_BYTES, WINDOWS_1252)).toBe(d.decode(ALL_BYTES));
+    (decode) => {
+      expect(decodeSingleByte(ALL_BYTES, WINDOWS_1252)).toBe(decode(ALL_BYTES));
     },
   );
 
@@ -174,9 +169,9 @@ describe('ISO-8859-1 table', () => {
   crossCheck(
     'cross-checks the iso-8859-1 alias divergence with TextDecoder',
     latin1AliasOracle,
-    (d) => {
+    (decode) => {
       const mine = decodeSingleByte(ALL_BYTES, ISO_8859_1);
-      const theirs = d.decode(ALL_BYTES);
+      const theirs = decode(ALL_BYTES);
       const diverging: number[] = [];
       for (let b = 0; b < 256; b++) {
         if (mine[b] !== theirs[b]) {
@@ -222,9 +217,9 @@ describe('decodeSingleByte', () => {
   crossCheck(
     'cross-checks chunk-boundary decoding with a WHATWG-compliant TextDecoder',
     windows1252Oracle,
-    (d) => {
+    (decode) => {
       const bytes = Uint8Array.from(CHUNK_PATTERN);
-      expect(decodeSingleByte(bytes, WINDOWS_1252)).toBe(d.decode(bytes));
+      expect(decodeSingleByte(bytes, WINDOWS_1252)).toBe(decode(bytes));
     },
   );
 
@@ -340,11 +335,12 @@ describe('decodeUtf8', () => {
   crossCheck(
     'cross-checks UTF-8 round-trips with a WHATWG-compliant TextDecoder',
     utf8Oracle,
-    (d) => {
+    (decode) => {
       for (const text of roundTripVectors) {
-        expect(decodeUtf8(utf8Bytes(text))).toBe(d.decode(utf8Bytes(text)));
+        expect(decodeUtf8(utf8Bytes(text))).toBe(decode(utf8Bytes(text)));
       }
     },
+    (bytes) => Buffer.from(bytes).toString('utf8'),
   );
 
   it('round-trips a payload crossing chunk boundaries', () => {
@@ -425,6 +421,7 @@ describe('decodeUtf16', () => {
     expect(decodeUtf16(new Uint8Array(0), true)).toEqual({
       text: '',
       droppedBytes: 0,
+      invalidUnits: 0,
     });
   });
 });

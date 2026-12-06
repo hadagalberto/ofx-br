@@ -3,11 +3,11 @@
  * process, per SPEC's "tests that spawn the built CLI" requirement.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { PROCESS_LIMITS, makeTestDirectory } from './process.js';
 
 const ROOT = join(import.meta.dirname, '..');
 const CLI = join(ROOT, 'dist', 'cli.js');
@@ -21,9 +21,9 @@ interface SpawnResult {
 
 function run(args: readonly string[]): SpawnResult {
   const result = spawnSync(process.execPath, [CLI, ...args], {
+    ...PROCESS_LIMITS,
     cwd: ROOT,
     encoding: 'utf8',
-    maxBuffer: 16 * 1024 * 1024,
   });
   if (result.error !== undefined) {
     throw result.error;
@@ -100,7 +100,7 @@ describe('built CLI (spawned process)', () => {
   });
 
   it('writes output to --out', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'ofx-br-spawn-'));
+    const dir = makeTestDirectory('ofx-br-spawn-');
     try {
       const out = join(dir, 'report.csv');
       const result = run([

@@ -1,19 +1,35 @@
-/**
- * Maps a character offset in a string to a 1-based line/column position.
- *
- * Lines are counted by `\n` only, so CRLF files report standard positions and
- * CR-only files are treated as a single line (real-world OFX files are CRLF
- * or LF; the tokenizer milestone normalizes line endings separately).
- */
-export function offsetToLineColumn(text: string, offset: number): { line: number; column: number } {
-  let line = 1;
-  let lineStart = 0;
+export interface LineCursor {
+  scanned: number;
+  line: number;
+  lineStart: number;
+}
+
+/** Resolves 1-based positions in ascending order, counting CRLF as one break. */
+export function advanceLineColumn(
+  text: string,
+  offset: number,
+  cursor: LineCursor,
+): { line: number; column: number } {
   const limit = Math.min(offset, text.length);
-  for (let i = 0; i < limit; i++) {
-    if (text[i] === '\n') {
-      line++;
-      lineStart = i + 1;
+  for (let i = cursor.scanned; i < limit; i++) {
+    const code = text.charCodeAt(i);
+    if (code === 0x0a || code === 0x0d) {
+      if (code === 0x0d || text.charCodeAt(i - 1) !== 0x0d) {
+        cursor.line++;
+      }
+      cursor.lineStart = i + 1;
     }
   }
-  return { line, column: offset - lineStart + 1 };
+  cursor.scanned = limit;
+  return { line: cursor.line, column: offset - cursor.lineStart + 1 };
+}
+
+export function offsetToLineColumn(text: string, offset: number): { line: number; column: number } {
+  return advanceLineColumn(text, offset, { scanned: 0, line: 1, lineStart: 0 });
+}
+
+/** Quotes an input field for diagnostics without copying a potentially huge value. */
+export function quoteField(text: string): string {
+  const limit = 80;
+  return JSON.stringify(text.length > limit ? `${text.slice(0, limit)}…` : text);
 }

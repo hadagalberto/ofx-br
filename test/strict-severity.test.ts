@@ -9,10 +9,10 @@
  * transaction each, plus exactly the defect named in each test.
  */
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { PROCESS_LIMITS, makeTestDirectory } from './process.js';
 import { OfxParseError, parse, WARNING_SEVERITY, warningSeverity } from '../src/index.js';
 import type { WarningCode } from '../src/index.js';
 
@@ -132,12 +132,15 @@ describe('P2-7: CLI --strict and --strict=all', () => {
   const CLI = join(import.meta.dirname, '..', 'dist', 'cli.js');
 
   it('exits 0 with --strict and 1 with --strict=all on the all-zero DTSERVER file', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'ofx-br-strict-'));
+    const dir = makeTestDirectory('ofx-br-strict-');
     try {
       writeFileSync(join(dir, 'bradesco.ofx'), ZERO_DTSERVER);
       const run = (flag: string): number =>
-        spawnSync(process.execPath, [CLI, 'bradesco.ofx', flag], { cwd: dir, encoding: 'utf8' })
-          .status ?? -1;
+        spawnSync(process.execPath, [CLI, 'bradesco.ofx', flag], {
+          ...PROCESS_LIMITS,
+          cwd: dir,
+          encoding: 'utf8',
+        }).status ?? -1;
       expect(run('--strict')).toBe(0);
       expect(run('--strict=all')).toBe(1);
     } finally {

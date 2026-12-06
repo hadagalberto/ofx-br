@@ -11,13 +11,13 @@
  * a warning (or, in strict mode, throws).
  */
 import { OfxParseError } from './errors.js';
-import { offsetToLineColumn } from './text.js';
+import { advanceLineColumn, offsetToLineColumn } from './text.js';
 import type { ParseWarning } from './types.js';
 import { stagePolicy, WARNING_SEVERITY } from './warnings.js';
 import type { StrictPolicy } from './warnings.js';
 
 /** Warning codes emitted by this module. */
-export type HeaderWarningCode = 'missing-header' | 'header-unterminated';
+export type HeaderWarningCode = 'missing-header' | 'header-unterminated' | 'nul-byte';
 
 /** Attributes of an `<?xml …?>` prolog, when present. */
 export interface XmlPrologInfo {
@@ -106,6 +106,7 @@ const CONCATENABLE_KEYS: ReadonlySet<string> = new Set([
   'OLDFILEUID',
   'NEWFILEUID',
 ]);
+const MAX_CONCATENABLE_KEY_LENGTH = Math.max(...Array.from(CONCATENABLE_KEYS, (key) => key.length));
 
 /**
  * True when `i` starts an uppercase known `KEY:` pattern — used to split
@@ -118,7 +119,7 @@ function isConcatenatedKeyBoundary(text: string, i: number): boolean {
     return false;
   }
   let j = i + 1;
-  while (j < text.length && isKeyChar(text[j])) {
+  while (j - i <= MAX_CONCATENABLE_KEY_LENGTH && isKeyChar(text[j])) {
     j++;
   }
   return text[j] === ':' && CONCATENABLE_KEYS.has(text.slice(i, j));
@@ -174,7 +175,7 @@ function parseProcessingInstruction(text: string, pos: number): ParsedInstructio
       while (pos < length && text[pos] !== quote) {
         pos++;
       }
-      attrs[name] = text.slice(valueStart, pos);
+      attrs[name] = text.slice(valueStart, pos).replaceAll('\0', '');
       pos = pos < length ? pos + 1 : pos;
     } else {
       const valueStart = pos;
@@ -256,6 +257,8 @@ function detectVersion(header: Readonly<Record<string, string>>): '1' | '2' | 'u
  */
 export function parseOfxHeader(text: string, options: ParseHeaderOptions = {}): OfxHeaderResult {
   const warnings: ParseWarning[] = [];
+  const strict = stagePolicy(options.strict);
+  const cursor = { scanned: 0, line: 1, lineStart: 0 };
   const header: Record<string, string> = {};
   let xmlProlog: XmlPrologInfo | undefined;
   let pos = skipWhitespace(text, 0);
@@ -293,10 +296,14 @@ export function parseOfxHeader(text: string, options: ParseHeaderOptions = {}): 
       // Other processing instructions (xml-stylesheet etc.) are skipped.
 
       if (instruction.end !== 'pi') {
-        const { line, column } = offsetToLineColumn(text, piStart);
+        const { line, column } = advanceLineColumn(text, piStart, cursor);
+        const message = `Unterminated processing instruction '${name.toUpperCase()}'`;
+        if (strict('header-unterminated', WARNING_SEVERITY['header-unterminated'])) {
+          throw new OfxParseError(message, { code: 'header-unterminated', line, column });
+        }
         warnings.push({
           code: 'header-unterminated',
-          message: `Unterminated processing instruction '${name.toUpperCase()}'`,
+          message,
           line,
           column,
         });
@@ -311,9 +318,18 @@ export function parseOfxHeader(text: string, options: ParseHeaderOptions = {}): 
     pos = parsed.endOffset;
   }
 
-  if (Object.keys(header).length === 0) {
+  const nulOffset = text.slice(0, pos).indexOf('\0');
+  if (nulOffset >= 0) {
+    const location = offsetToLineColumn(text, nulOffset);
+    const message = 'Ignored NUL byte(s) in the OFX header';
+    if (strict('nul-byte', WARNING_SEVERITY['nul-byte'])) {
+      throw new OfxParseError(message, { code: 'nul-byte', ...location });
+    }
+    warnings.unshift({ code: 'nul-byte', message, ...location });
+  }
+  if (!Object.keys(header).some((key) => CONCATENABLE_KEYS.has(key))) {
     const { line, column } = offsetToLineColumn(text, headerStart);
-    if (stagePolicy(options.strict)('missing-header', WARNING_SEVERITY['missing-header'])) {
+    if (strict('missing-header', WARNING_SEVERITY['missing-header'])) {
       throw new OfxParseError('Missing or unrecognized OFX header', {
         code: 'missing-header',
         line,
