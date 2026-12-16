@@ -7,7 +7,7 @@ never crash in the default mode, and report every repair it made.
 
 MIT licensed · [Português](./README.pt-BR.md) · [SPEC](./SPEC.md) ·
 [Changelog](./CHANGELOG.md) · [Contributing](./CONTRIBUTING.md) ·
-[SPEC audit](./SPEC-AUDIT.md)
+[SPEC audit](./SPEC-AUDIT.md) · [Independent audit](./docs/AUDIT-CODEX-2026-12.md)
 
 ## Features
 
@@ -19,7 +19,7 @@ MIT licensed · [Português](./README.pt-BR.md) · [SPEC](./SPEC.md) ·
 - **Normalized model**: sign-on, multiple bank and credit-card statements, accounts, periods,
   balances and enriched transactions with exact `bigint` cents and ISO 8601 dates.
 - **Brazilian specifics**: amount formats (`-1234,56`, `1.234,56`, `1,234.56`, `R$ …`), BRT-aware
-  dates with `[−3:BRT]`-style offsets, a 65-institution COMPE/ISPB bank table, 18 Pix/TED/DOC/…
+  dates with `[-3:BRT]`-style offsets, a 65-institution COMPE/ISPB bank table, 18 Pix/TED/DOC/…
   categories, CPF/CNPJ and masked-document extraction, installments and card sign normalization.
 - **Exports**: `toJson`, `toCsv` (RFC 4180) and a full CLI with `json`, `csv` and `ndjson` output.
 
@@ -75,7 +75,7 @@ Examples:
 # Human-readable parse of one statement (warnings on stderr)
 node dist/cli.js extrato.ofx --format json
 
-# One CSV per account, ready for a pt-BR Excel spreadsheet
+# One CSV with all transactions, ready for a pt-BR Excel spreadsheet
 node dist/cli.js extrato.ofx --format csv --locale pt-BR --delimiter ';' --bom --out extrato.csv
 
 # Fail on problems that can make the output wrong (--strict=all: on any problem);
@@ -103,6 +103,8 @@ usage error. Warnings are printed to stderr with a stable code and, when availab
   description. The FITID alone is never enough, because banks reuse it for unrelated rows.
 - Matching is a multiset union: a row listed N times in one file and M times in another is kept
   max(N, M) times. Every drop emits a `duplicate-transaction-dropped` warning.
+- Merging preserves balance lines from each file. Period bounds and the statement selected for
+  each balance are compared by instant when the dates include offsets.
 - `tsup` preserves the executable shebang, so `./dist/cli.js` works after `npm run build` on
   POSIX; `npm exec ofx-br -- …` works after linking the package locally.
 
@@ -127,7 +129,7 @@ import {
 
 ### Parsing pipeline
 
-```ts
+```text
 detectEncoding(bytes: Uint8Array): EncodingDetection
 // { encoding: 'windows-1252', source: 'ofx-header', bom: false,
 //   declaredLabel: '1252', declaredEncoding: 'windows-1252' }
@@ -164,7 +166,7 @@ Node `Blob`. It parses the bytes exactly as `parseBuffer` does.
 `parseBuffer` is the usual entry point: it detects and decodes bytes (including mojibake repair),
 then runs header, tree and mapping. The result is an `OfxDocument`:
 
-```ts
+```text
 {
   header: { OFXHEADER: '100', /* ... */ },
   version: '1' | '2' | 'unknown',
@@ -200,10 +202,11 @@ Notes:
   option never throw.
 - Every warning code has a severity, exported as `WARNING_SEVERITY` (and `warningSeverity(code)`):
   - `error` — data that reaches the output may be wrong or missing: `invalid-amount`,
-    `missing-dtposted`, `missing-header`, `statement-error`, `unsupported-message-set`,
+    `missing-dtposted`, `missing-dttrade`, `missing-investment-transaction`, `missing-header`,
+    `statement-error`, `unsupported-message-set`,
     `balance-mismatch` (only with `verifyBalance`), `nul-byte`, `unterminated-tag`,
     `unterminated-comment`, `unterminated-cdata`. Two codes are escalated to `error` by position: a
-    date problem (`invalid-date`, `date-clamped`, `time-offset-*`) on a transaction's `DTPOSTED`,
+    date problem (`invalid-date`, `date-clamped`, `time-offset-*`) on `DTPOSTED` or `DTTRADE`,
     and an `unclosed-aggregate` still open at the end of the file (a truncated file).
   - `warning` — a deviation was repaired or a value left empty, but no transaction field is
     guessed: `invalid-date` on `DTSERVER`/`DTSTART`, `duplicate-fitid`, `amount-ambiguous`,
@@ -222,10 +225,13 @@ Notes:
   decimal point (`1.234,56`, `1,234.56`); a repeated separator groups (`1.000.000`); a **single
   separator is always the decimal point** (`10.500` → R$ 10,50; `100,000` → R$ 100,00), as OFX
   defines `TRNAMT` and as the Python parsers `ofxparse` and `ofxtools` read it. More than two
-  decimals are rounded half away from zero with an `amount-precision-lost` warning.
+  decimals are rounded half away from zero. Discarding any nonzero digits produces an
+  `amount-precision-lost` warning.
   `amountGrouping: 'heuristic'` restores the pre-2026-12 reading, where three digits after a single
   separator are a thousands group (`10.500` → R$ 10.500,00, warned `amount-ambiguous`).
-- Balance lines: some banks (Banco do Brasil since 2026) list "Saldo Anterior" / "Saldo do dia"
+  Amounts with more than 256 integer digits are invalid. Excess fractional digits are handled
+  without converting them to a bigint.
+- Balance lines: exports modeled on Banco do Brasil layouts list "Saldo Anterior" / "Saldo do dia"
   rows inside `BANKTRANLIST` as CREDIT transactions. A row is a balance line only when its FITID is
   missing or empty **and** its NAME or MEMO, after accent/case folding and whitespace collapsing,
   is exactly `saldo anterior`, `saldo do dia` or `saldo`. Such rows are moved to
@@ -251,7 +257,7 @@ total, incomeType }`. `units` and `unitPrice` are the exact decimal strings from
 
 ### Export helpers
 
-```ts
+```text
 toJson(document | documents, opts?: { pretty?: boolean }): string
 // bigint cents → exact decimal strings; pretty (2 spaces) by default
 
@@ -259,6 +265,7 @@ toCsv(document | documents, opts?: {
   delimiter?: string;   // default ','
   locale?: 'en' | 'pt-BR';
   bom?: boolean;
+  escapeFormulas?: boolean; // default true
 }): string
 // RFC 4180, CRLF, one row per transaction
 
@@ -271,6 +278,10 @@ toOfx(document, opts?: { version?: '102' | '220' }): string
 // bank and credit-card statements back to OFX 1.02 SGML (default) or OFX 2.2 XML, UTF-8
 ```
 
+The CSV exporter prefixes potentially formula-like text cells with an apostrophe by default.
+Set `escapeFormulas: false` for machine-to-machine exchange that requires the original text.
+Spreadsheet applications can change escaping when saving and reopening files.
+
 `toOfx` writes the emitted FITID, or the transaction `id` when the file had none. It writes the
 amount as the bank emitted it, and writes balance lines back as FITID-less rows. Reading its
 output with `parse` therefore gives the same ids, amounts, dates and memos. A missing `TRNTYPE` is
@@ -278,7 +289,7 @@ written as `OTHER`, and a missing `ACCTTYPE` as `CHECKING`. Investment statement
 
 ### Helpers exported piecewise
 
-```ts
+```text
 detectMemoCategory(memo): PixCategory | undefined          // pix, ted, doc, boleto, tarifa, iof,
                                                             // juros, salario, rendimento, investimento, estorno, saque, card-purchase, transfer,
                                                             // tributo, cheque, deposito, convenio
@@ -338,15 +349,15 @@ generated and validated by `generate.mjs`) modeled after commonly observed quirk
 exports. Each has a complete `.expected.json` plus explicit known-valid/known-invalid assertions in
 `test/fixtures.test.ts`; see `test/fixtures/README.md` for the index.
 
-`test/fixtures/real/` holds 8 fixtures that copy the **structure** of real exports from Banco do
+`test/fixtures/real/` holds 8 fixtures modeled on the **structure** of exports from Banco do
 Brasil, Bradesco, Itaú, Caixa, Inter, Nubank (account and card) and Santander: header, encoding,
 line endings, tag style, `BANKID` format, date and amount formats, memo templates, empty or reused
 FITIDs and balance lines. Every name, document, account and amount in them is invented, and their
 expected documents were written by hand (`test/fixtures/real/PROVENANCE.md`).
 
 A differential oracle compares ofx-br with Python
-[`ofxparse`](https://pypi.org/project/ofxparse/) 0.21 over these synthetic fixtures. The CI
-`oracle` job runs it; locally:
+[`ofxparse`](https://pypi.org/project/ofxparse/) 0.21 over these synthetic fixtures. The default
+suite reads the reviewed offline result. The CI `oracle` job regenerates it. From a POSIX shell:
 
 ```sh
 pip install ofxparse==0.21
@@ -354,9 +365,9 @@ python scripts/oracle_ofxparse.py test/fixtures test/fixtures/real > oracle.json
 OFX_ORACLE=1 npx vitest run test/oracle.test.ts
 ```
 
-Known differences are listed with a reason in `test/oracle-divergences.json`. CLI tests spawn the built
-`dist/cli.js` as a real process. fast-check property tests cover amount parsing and the "never
-throws in lenient mode" guarantee; performance guards parse 100k transactions in under 2 seconds.
+Known differences are in `test/oracle-divergences.json`. CLI tests spawn the built `dist/cli.js`.
+Fixed-seed fast-check tests cover amount parsing and lenient parsing. The suite checks correctness
+on 100,000 transactions by default. Set `OFX_PERF=1` for the 2-second timing check in a plain run.
 
 ```sh
 npm run lint          # ESLint (typescript-eslint strict), warnings as errors

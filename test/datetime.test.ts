@@ -149,12 +149,11 @@ describe('parseOfxDateTime — invalid values never produce NaN', () => {
     expect(minutes.warnings[0]?.code).toBe('time-offset-clamped');
   });
 
-  it('reads the numeric prefix of a malformed offset and ignores the rest', () => {
-    // `[-123:EST]`: the hour field stops after two digits; the surplus digit
-    // and the name are ignored — the numeric prefix wins, deterministically.
+  it('warns and falls back for an offset with three hour digits', () => {
+    // OFX 2.2 §3.2.8.2 uses offsets in hours, and -123 is not -12.
     const result = parseOfxDateTime('20240115120000[-123:EST]');
-    expect(result.iso).toBe('2024-01-15T12:00:00-12:00');
-    expect(result.warnings).toEqual([]);
+    expect(result.iso).toBe('2024-01-15T12:00:00-03:00');
+    expect(result.warnings).toMatchObject([{ code: 'time-offset-invalid' }]);
   });
 });
 
@@ -245,7 +244,7 @@ describe('datetime properties (fast-check)', () => {
           expect(result.offsetMinutes).toBe(sign * 60);
         },
       ),
-      { numRuns: 500 },
+      { seed: 0x6f6678, numRuns: 500 },
     );
   });
 
@@ -258,7 +257,7 @@ describe('datetime properties (fast-check)', () => {
         expect(result.dateOnly).toBe(true);
         expect(result.iso).toBe(`${String(year).padStart(4, '0')}-${pad(month)}-${pad(day)}`);
       }),
-      { numRuns: 300 },
+      { seed: 0x6f6678, numRuns: 300 },
     );
   });
 
@@ -267,7 +266,7 @@ describe('datetime properties (fast-check)', () => {
       fc.property(fc.string({ maxLength: 40 }), (raw) => {
         expect(() => parseOfxDateTime(raw)).not.toThrow();
       }),
-      { numRuns: 1000 },
+      { seed: 0x6f6678, numRuns: 1000 },
     );
   });
 
@@ -299,7 +298,7 @@ describe('datetime properties (fast-check)', () => {
           }
         },
       ),
-      { numRuns: 1000 },
+      { seed: 0x6f6678, numRuns: 1000 },
     );
   });
 });

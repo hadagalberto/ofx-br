@@ -20,6 +20,7 @@
  * to milliseconds.
  */
 import type { ParseWarning } from './types.js';
+import { quoteField } from './text.js';
 
 /** Warning codes emitted by this module (no location; the mapper attaches one). */
 export type OfxDateWarningCode =
@@ -87,13 +88,14 @@ function pad3(value: number): string {
  * Converts fractional-hour digits (the `5` in `+5.5`) to whole minutes,
  * rounding half up in integer math. `5` → 30, `75` → 45, `25` → 15.
  */
-function fractionHoursToMinutes(fractionDigits: string): number {
-  let numerator = 0;
-  for (let i = 0; i < fractionDigits.length; i++) {
-    numerator = numerator * 10 + (fractionDigits.charCodeAt(i) - 0x30);
+function fractionHoursToMinutes(text: string, start: number, end: number): number {
+  // floor(60 * fraction + 0.5) = floor((floor(120 * fraction) + 1) / 2).
+  // Multiply from the least significant digit, keeping only the carry.
+  let carry = 0;
+  for (let i = end - 1; i >= start; i--) {
+    carry = Math.floor((120 * (text.charCodeAt(i) - 0x30) + carry) / 10);
   }
-  const denominator = 10 ** fractionDigits.length;
-  return Math.floor((2 * numerator * 60 + denominator) / (2 * denominator));
+  return Math.floor((carry + 1) / 2);
 }
 
 /**
@@ -130,11 +132,12 @@ export function parseTimeZoneOffset(raw: string): number | undefined {
     while (end < trimmed.length && isDigitCode(trimmed.charCodeAt(end))) {
       end++;
     }
-    minutes = fractionHoursToMinutes(trimmed.slice(pos + 1, end));
+    minutes = fractionHoursToMinutes(trimmed, pos + 1, end);
     pos = end;
   }
   if (trimmed.charCodeAt(pos) === 0x3a /* : */) {
     pos++;
+    minutes = 0;
     let minuteDigits = 0;
     while (pos < trimmed.length && isDigitCode(trimmed.charCodeAt(pos))) {
       if (minuteDigits === 2) {
@@ -144,7 +147,7 @@ export function parseTimeZoneOffset(raw: string): number | undefined {
       minuteDigits++;
       pos++;
     }
-    if (minuteDigits !== 2) {
+    if (minuteDigits !== 2 || minutes > 59) {
       return undefined;
     }
   }
@@ -223,6 +226,7 @@ function readDateFields(digits: string, millisecond: number): DateFields | undef
 function parseOffsetSuffix(
   raw: string | undefined,
   defaultOffsetMinutes: number,
+  wellFormed: boolean,
 ): {
   offsetMinutes: number;
   warnings: OfxDateWarning[];
@@ -231,73 +235,43 @@ function parseOffsetSuffix(
     return { offsetMinutes: defaultOffsetMinutes, warnings: [] };
   }
   const trimmed = raw.trim();
-  let negative = false;
-  let pos = 0;
-  const head = trimmed.charCodeAt(pos);
-  if (head === 0x2d /* - */ || head === 0x2b /* + */) {
-    negative = head === 0x2d;
-    pos++;
-  }
-  let hours = 0;
-  let hourDigits = 0;
-  while (pos < trimmed.length && isDigitCode(trimmed.charCodeAt(pos))) {
-    if (hourDigits === 2) {
-      break;
-    }
-    hours = hours * 10 + (trimmed.charCodeAt(pos) - 0x30);
-    hourDigits++;
-    pos++;
-  }
-  if (hourDigits === 0) {
+  const match = wellFormed ? /^([+-]?)(\d{1,2})(?:\.(\d+))?(?::(.+))?$/s.exec(trimmed) : null;
+  if (match === null) {
     return {
       offsetMinutes: defaultOffsetMinutes,
       warnings: [
         {
           code: 'time-offset-invalid',
-          message: `Timezone ${JSON.stringify(trimmed)} could not be interpreted; the default offset was used instead`,
+          message: `Timezone ${quoteField(trimmed)} could not be interpreted; the default offset was used instead`,
         },
       ],
     };
   }
-  let minutes = 0;
-  let clampedTo: number | undefined;
-  // Decimal hours: `[+5.5:IST]` = +05:30, `[-3.5]` = -03:30. An explicit
-  // numeric field after ':' still wins over the fractional part.
-  if (trimmed.charCodeAt(pos) === 0x2e /* . */ && isDigitCode(trimmed.charCodeAt(pos + 1))) {
-    let end = pos + 1;
-    while (end < trimmed.length && isDigitCode(trimmed.charCodeAt(end))) {
-      end++;
+  const [, sign, hourField, fraction, label] = match;
+  const hours = Number(hourField);
+  let minutes = fraction === undefined ? 0 : fractionHoursToMinutes(fraction, 0, fraction.length);
+  let clamped = false;
+  // A wholly numeric label is the tolerated HH:MM extension. Alphabetic
+  // timezone labels are descriptive, and the numeric offset stays authoritative.
+  if (label !== undefined && /^\d+$/.test(label)) {
+    minutes = Number(label);
+    if (minutes > 59) {
+      minutes = 59;
+      clamped = true;
     }
-    minutes = fractionHoursToMinutes(trimmed.slice(pos + 1, end));
-    pos = end;
   }
-  if (trimmed.charCodeAt(pos) === 0x3a /* : */) {
-    const after = trimmed.charCodeAt(pos + 1);
-    if (isDigitCode(after)) {
-      // `[-3:30]` — minutes; anything else is a tz name and is ignored.
-      minutes = digitsToNumber(trimmed, pos + 1, 2);
-      if (minutes > 59) {
-        minutes = 59;
-        clampedTo = 59;
-      }
-    }
-    // `[-3:BRT]`, `[0:GMT]`, `[-03:America/Sao_Paulo]`: name after the colon — ignored.
-  }
-  let total = hours * 60 + minutes;
-  if (total > MAX_OFFSET_MINUTES) {
-    total = MAX_OFFSET_MINUTES;
-    clampedTo = MAX_OFFSET_MINUTES;
-  }
+  const magnitude = hours * 60 + minutes;
+  const total = Math.min(MAX_OFFSET_MINUTES, magnitude);
   const warnings: OfxDateWarning[] =
-    clampedTo === undefined
-      ? []
-      : [
+    clamped || total !== magnitude
+      ? [
           {
             code: 'time-offset-clamped',
-            message: `Timezone ${JSON.stringify(trimmed)} is out of range; the offset was clamped to ±${MAX_OFFSET_MINUTES / 60}:00`,
+            message: `Timezone ${quoteField(trimmed)} is out of range; the offset was clamped to ${offsetToIso(sign === '-' ? -total : total)}`,
           },
-        ];
-  return { offsetMinutes: negative ? -total : total, warnings };
+        ]
+      : [];
+  return { offsetMinutes: sign === '-' ? -total : total, warnings };
 }
 
 function offsetToIso(minutes: number): string {
@@ -319,12 +293,14 @@ export function parseOfxDateTime(raw: string, defaultOffsetMinutes = -3 * 60): O
 
   let datePart = trimmed;
   let tzPart: string | undefined;
+  let closedOffset = true;
   const bracket = trimmed.indexOf('[');
   if (bracket >= 0) {
     datePart = trimmed.slice(0, bracket).trim();
     const rest = trimmed.slice(bracket + 1);
     const close = rest.indexOf(']');
     tzPart = close >= 0 ? rest.slice(0, close) : rest;
+    closedOffset = close >= 0 && close === rest.length - 1;
   }
 
   // Digit body with an optional fraction: `20240115`, `20240115120000.123`.
@@ -332,13 +308,13 @@ export function parseOfxDateTime(raw: string, defaultOffsetMinutes = -3 * 60): O
   const digitBody = dot === -1 ? datePart : datePart.slice(0, dot);
   const fraction = dot === -1 ? '' : datePart.slice(dot + 1);
   if (
-    digitBody.length === 0 ||
     !DATE_DIGIT_LENGTHS.has(digitBody.length) ||
-    (fraction !== '' && !/^\d+$/.test(fraction))
+    !/^\d+$/.test(digitBody) ||
+    (dot !== -1 && (digitBody.length === 8 || !/^\d+$/.test(fraction)))
   ) {
     warnings.push({
       code: 'invalid-date',
-      message: `Date value ${JSON.stringify(trimmed)} is not a valid OFX date; it was ignored`,
+      message: `Date value ${quoteField(trimmed)} is not a valid OFX date; it was ignored`,
     });
     return { dateOnly: false, warnings };
   }
@@ -351,7 +327,7 @@ export function parseOfxDateTime(raw: string, defaultOffsetMinutes = -3 * 60): O
   if (fields === undefined) {
     warnings.push({
       code: 'invalid-date',
-      message: `Date value ${JSON.stringify(trimmed)} is not a valid OFX date; it was ignored`,
+      message: `Date value ${quoteField(trimmed)} is not a valid OFX date; it was ignored`,
     });
     return { dateOnly: false, warnings };
   }
@@ -362,17 +338,35 @@ export function parseOfxDateTime(raw: string, defaultOffsetMinutes = -3 * 60): O
       .join(', ');
     warnings.push({
       code: 'date-clamped',
-      message: `Invalid field(s) in date ${JSON.stringify(trimmed)}: ${detail}`,
+      message: `Invalid field(s) in date ${quoteField(trimmed)}: ${detail}`,
     });
   }
 
   const dateIso = `${String(fields.year).padStart(4, '0')}-${pad2(fields.month)}-${pad2(fields.day)}`;
   if (!fields.hasTime) {
     // Date-only: the offset is meaningless and is not emitted.
+    if (tzPart !== undefined) {
+      warnings.push(...parseOffsetSuffix(tzPart, -180, closedOffset).warnings);
+    }
     return { iso: dateIso, dateOnly: true, warnings };
   }
 
-  const offset = parseOffsetSuffix(tzPart, defaultOffsetMinutes);
+  const defaultValid =
+    Number.isInteger(defaultOffsetMinutes) && Math.abs(defaultOffsetMinutes) <= MAX_OFFSET_MINUTES;
+  const offset = parseOffsetSuffix(
+    tzPart,
+    defaultValid ? defaultOffsetMinutes : -180,
+    closedOffset,
+  );
+  if (
+    !defaultValid &&
+    (tzPart === undefined || offset.warnings[0]?.code === 'time-offset-invalid')
+  ) {
+    warnings.push({
+      code: 'time-offset-invalid',
+      message: 'The default offset must be an integer within ±840 minutes. Used -03:00.',
+    });
+  }
   warnings.push(...offset.warnings);
   const time =
     `${pad2(fields.hour)}:${pad2(fields.minute)}:${pad2(fields.second)}` +

@@ -55,6 +55,7 @@ export const WARNING_SEVERITY: Readonly<Record<WarningCode, WarningSeverity>> = 
   'latin1-c1-repaired': 'info',
   'unsupported-charset': 'warning',
   'truncated-utf16': 'warning',
+  'invalid-utf16': 'warning',
   'truncated-utf32': 'warning',
   'invalid-utf32': 'warning',
   // Header. Without a header the version and charset are guessed.
@@ -68,6 +69,7 @@ export const WARNING_SEVERITY: Readonly<Record<WarningCode, WarningSeverity>> = 
   'stray-text': 'warning',
   'trailing-garbage': 'info',
   'unknown-entity': 'warning',
+  'invalid-entity': 'warning',
   'nul-byte': 'error', // binary corruption: values around it may be damaged
   'unterminated-tag': 'error',
   'unterminated-comment': 'error', // everything after it is swallowed
@@ -85,6 +87,8 @@ export const WARNING_SEVERITY: Readonly<Record<WarningCode, WarningSeverity>> = 
   'amount-precision-lost': 'warning',
   'invalid-status-code': 'warning',
   'missing-dtposted': 'error',
+  'missing-dttrade': 'error',
+  'missing-investment-transaction': 'error',
   'missing-trntype': 'warning',
   'missing-account-id': 'warning',
   'missing-currency': 'warning',

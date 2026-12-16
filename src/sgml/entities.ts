@@ -12,7 +12,7 @@
 
 /** Outcome of scanning an `&` in text. */
 export type EntityScan =
-  | { readonly kind: 'known'; readonly value: string; readonly length: number }
+  | { readonly kind: 'known' | 'invalid-numeric'; readonly value: string; readonly length: number }
   /** Well-formed reference (`&foo;`, `&#xZZ;`) with an unsupported name — kept literally. */
   | { readonly kind: 'unknown'; readonly length: number };
 
@@ -53,19 +53,17 @@ function isHex(code: number): boolean {
 }
 
 /**
- * Maps a numeric character reference to text, recovering instead of throwing:
- * surrogates, out-of-range values and control characters (other than the
- * three XML whitespace characters) become U+FFFD.
+ * XML 1.0 §2.2 and §4.1 define the allowed character-reference values.
  */
-function codePointToText(code: number): string {
-  if (
-    code > 0x10ffff ||
-    (code >= 0xd800 && code <= 0xdfff) ||
-    (code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d)
-  ) {
-    return REPLACEMENT;
-  }
-  return String.fromCodePoint(code);
+function isXmlCharacter(code: number): boolean {
+  return (
+    code === 0x09 ||
+    code === 0x0a ||
+    code === 0x0d ||
+    (code >= 0x20 && code <= 0xd7ff) ||
+    (code >= 0xe000 && code <= 0xfffd) ||
+    (code >= 0x10000 && code <= 0x10ffff)
+  );
 }
 
 /**
@@ -102,7 +100,10 @@ export function tryDecodeEntity(text: string, at: number): EntityScan | undefine
       return undefined; // not a terminated numeric reference: literal '&'
     }
     const code = Number.parseInt(digits, hex ? 16 : 10);
-    return { kind: 'known', value: codePointToText(code), length: pos + 1 - at };
+    const referenceLength = pos + 1 - at;
+    return isXmlCharacter(code)
+      ? { kind: 'known', value: String.fromCodePoint(code), length: referenceLength }
+      : { kind: 'invalid-numeric', value: REPLACEMENT, length: referenceLength };
   }
 
   if (!isNameStart(first)) {

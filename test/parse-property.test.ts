@@ -25,7 +25,7 @@ describe('lenient parse is total (property tests)', () => {
       fc.property(fc.string({ maxLength: 2000 }), (text) => {
         expect(() => parse(text)).not.toThrow();
       }),
-      { numRuns: 300 },
+      { seed: 0x6f6678, numRuns: 300 },
     );
   });
 
@@ -39,7 +39,7 @@ describe('lenient parse is total (property tests)', () => {
       fc.property(hostile, (text) => {
         expect(() => parse(text)).not.toThrow();
       }),
-      { numRuns: 300 },
+      { seed: 0x6f6678, numRuns: 300 },
     );
   });
 
@@ -48,7 +48,7 @@ describe('lenient parse is total (property tests)', () => {
       fc.property(fc.uint8Array({ minLength: 0, maxLength: 2048 }), (bytes) => {
         expect(() => parseBuffer(bytes)).not.toThrow();
       }),
-      { numRuns: 300 },
+      { seed: 0x6f6678, numRuns: 300 },
     );
   });
 
@@ -57,7 +57,7 @@ describe('lenient parse is total (property tests)', () => {
       fc.property(fc.integer({ min: 0, max: BODY.length }), (cut) => {
         expect(() => parse(BODY.slice(0, cut))).not.toThrow();
       }),
-      { numRuns: 400 },
+      { seed: 0x6f6678, numRuns: 400 },
     );
   });
 
@@ -77,7 +77,7 @@ describe('lenient parse is total (property tests)', () => {
           expect(rows[0]?.amount.cents).toBe(-8990n);
         }
       }),
-      { numRuns: 400 },
+      { seed: 0x6f6678, numRuns: 400 },
     );
   });
 
@@ -117,7 +117,7 @@ describe('lenient parse is total (property tests)', () => {
         // Ids stay unique even when memos collide.
         expect(new Set(transactions.map((t) => t.id)).size).toBe(rows.length);
       }),
-      { numRuns: 200 },
+      { seed: 0x6f6678, numRuns: 200 },
     );
   });
 
@@ -131,7 +131,7 @@ describe('lenient parse is total (property tests)', () => {
           return error instanceof OfxParseError;
         }
       }),
-      { numRuns: 300 },
+      { seed: 0x6f6678, numRuns: 300 },
     );
   });
 

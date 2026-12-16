@@ -184,7 +184,7 @@ describe('amount properties (fast-check)', () => {
       fc.property(brlArb, (money) => {
         expect(parseAmountToCents(formatMoney(money))).toBe(money.cents);
       }),
-      { numRuns: 1000 },
+      { seed: 0x6f6678, numRuns: 1000 },
     );
   });
 
@@ -193,7 +193,7 @@ describe('amount properties (fast-check)', () => {
       fc.property(moneyArb, (money) => {
         expect(parseAmountToCents(formatOfxAmount(money))).toBe(money.cents);
       }),
-      { numRuns: 1000 },
+      { seed: 0x6f6678, numRuns: 1000 },
     );
   });
 
@@ -203,7 +203,7 @@ describe('amount properties (fast-check)', () => {
         const money: Money = { cents, currency: 'BRL' };
         expect(parseAmountToCents(formatOfxAmount(money))).toBe(cents);
       }),
-      { numRuns: 300 },
+      { seed: 0x6f6678, numRuns: 300 },
     );
   });
 
@@ -212,7 +212,7 @@ describe('amount properties (fast-check)', () => {
       fc.property(fc.string({ maxLength: 60 }), (raw) => {
         expect(() => parseAmountToCents(raw)).not.toThrow();
       }),
-      { numRuns: 1000 },
+      { seed: 0x6f6678, numRuns: 1000 },
     );
   });
 
@@ -244,7 +244,7 @@ describe('amount properties (fast-check)', () => {
                 : `${sign}${int}.${frac}`;
         expect(parseAmountToCents(text)).toBe(cents);
       }),
-      { numRuns: 1000 },
+      { seed: 0x6f6678, numRuns: 1000 },
     );
   });
 });

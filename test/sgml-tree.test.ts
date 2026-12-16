@@ -343,7 +343,12 @@ describe('parseSgml — entities', () => {
 
   it('recovers invalid numeric references as U+FFFD', () => {
     const result = parseSgml('<A>&#0;&#xD800;&#x110000;</A>');
-    expect(result.warnings).toEqual([]);
+    // XML 1.0 §2.2 forbids all three values. Each replacement is reported.
+    expect(warned(result)).toEqual([
+      { code: 'invalid-entity', line: 1, column: 4 },
+      { code: 'invalid-entity', line: 1, column: 8 },
+      { code: 'invalid-entity', line: 1, column: 16 },
+    ]);
     expect(childText(result.root, 'A')).toBe('\ufffd\ufffd\ufffd');
   });
 

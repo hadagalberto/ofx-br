@@ -32,10 +32,10 @@ export interface ToCsvOptions {
   bom?: boolean;
   /**
    * Neutralize spreadsheet formula injection by prefixing a single quote to
-   * cells beginning with `=`, `+`, `-` or `@`. Genuine numeric cells (including
-   * negative amounts and pt-BR grouping) are exempt. Default `true` — Excel
-   * users are the common case, especially with `--bom`. Set `false` only for
-   * machine-to-machine CSV where the leading `'` would be unwanted.
+   * cells beginning with formula operators, their full-width forms, or
+   * leading tab, CR, LF or NUL. Signed numeric amounts remain numeric.
+   * Default `true`. Set `false` for machine-to-machine CSV that needs the
+   * original text.
    */
   escapeFormulas?: boolean;
 }
@@ -129,7 +129,7 @@ export function validateDelimiter(delimiter: string): void {
 }
 
 /** Leading characters a spreadsheet would interpret as a formula. */
-const FORMULA_LEADS: ReadonlySet<string> = new Set(['=', '+', '-', '@']);
+const FORMULA_LEADS = /^[=+\-@＝＋－＠]/u;
 
 /** True for real numbers (negative, decimal, grouped in either convention). */
 function isNumericCell(value: string): boolean {
@@ -138,11 +138,13 @@ function isNumericCell(value: string): boolean {
 
 /** Prefixes a formula-like cell with `'`; leaves numbers and other cells alone. */
 function neutralizeFormula(value: string): string {
-  const lead = value.trimStart().charAt(0);
-  if (!FORMULA_LEADS.has(lead) || isNumericCell(value.trim())) {
-    return value;
+  if (
+    /^[\t\r\n\0]/.test(value) ||
+    (FORMULA_LEADS.test(value.trimStart()) && !isNumericCell(value.trim()))
+  ) {
+    return `'${value}`;
   }
-  return `'${value}`;
+  return value;
 }
 
 /** RFC 4180 field quoting (plus optional formula neutralization). */
@@ -217,7 +219,7 @@ export function toCsv(
     throw new RangeError(`invalid CSV locale ${JSON.stringify(locale)}: expected 'en' or 'pt-BR'`);
   }
   const escapeFormulas = options.escapeFormulas ?? true;
-  const rows = [CSV_COLUMNS.join(delimiter)];
+  const rows = [CSV_COLUMNS.map((column) => csvField(column, delimiter, false)).join(delimiter)];
   for (const document of asDocuments(input)) {
     for (const statement of document.statements) {
       for (const transaction of statement.transactions) {

@@ -10,6 +10,8 @@ export interface Utf16DecodeResult {
   text: string;
   /** Trailing bytes dropped because the range had odd length (truncated file). */
   droppedBytes: number;
+  /** Number of isolated surrogate code units replaced with U+FFFD. */
+  invalidUnits: number;
 }
 
 /** Decodes UTF-16LE/BE; unpaired trailing bytes are dropped and reported. */
@@ -22,11 +24,26 @@ export function decodeUtf16(
   const view = new DataView(bytes.buffer, bytes.byteOffset + start, end - start);
   const units: number[] = [];
   let offset = 0;
+  let invalidUnits = 0;
   while (offset + 2 <= view.byteLength) {
-    units.push(view.getUint16(offset, littleEndian));
+    const unit = view.getUint16(offset, littleEndian);
     offset += 2;
+    if (unit >= 0xd800 && unit <= 0xdbff && offset + 2 <= view.byteLength) {
+      const low = view.getUint16(offset, littleEndian);
+      if (low >= 0xdc00 && low <= 0xdfff) {
+        units.push(unit, low);
+        offset += 2;
+        continue;
+      }
+    }
+    if (unit >= 0xd800 && unit <= 0xdfff) {
+      units.push(0xfffd);
+      invalidUnits++;
+    } else {
+      units.push(unit);
+    }
   }
-  return { text: codeUnitsToString(units), droppedBytes: view.byteLength - offset };
+  return { text: codeUnitsToString(units), droppedBytes: view.byteLength - offset, invalidUnits };
 }
 
 /** Result of {@linkcode decodeUtf32}. */

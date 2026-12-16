@@ -7,9 +7,8 @@
  * reads the same files with ofx-br and compares. Known, explained
  * differences live in `test/oracle-divergences.json`.
  *
- * Runs only with `OFX_ORACLE=1` and an `oracle.json` produced by the script
- * (the CI `oracle` job does both). Only the repository's synthetic fixtures
- * are compared.
+ * The default suite reads the checked-in, reviewed output of the Python
+ * script. The CI oracle job regenerates it from the same synthetic corpus.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -20,8 +19,11 @@ import type { Money, OfxDocument } from '../src/index.js';
 type Row = [fitid: string, amount: string, date: string];
 
 const ROOT = join(import.meta.dirname, '..');
-const ORACLE_PATH = process.env.OFX_ORACLE_JSON ?? join(ROOT, 'oracle.json');
-const enabled = process.env.OFX_ORACLE === '1';
+const ORACLE_PATH =
+  process.env.OFX_ORACLE_JSON ??
+  (process.env.OFX_ORACLE === '1'
+    ? join(ROOT, 'oracle.json')
+    : join(ROOT, 'test', 'oracle-ofxparse-0.21.json'));
 
 /** `-1250n` cents → `"-12.50"`, the `'%.2f'` form the script prints. */
 function twoDecimals(money: Money): string {
@@ -44,10 +46,8 @@ function rows(document: OfxDocument): Row[][] {
   );
 }
 
-describe.runIf(enabled)('P1-6: differential oracle (ofxparse 0.21)', () => {
-  const oracle = enabled
-    ? (JSON.parse(readFileSync(ORACLE_PATH, 'utf8')) as Record<string, Row[][]>)
-    : {};
+describe('P1-6: differential oracle (ofxparse 0.21)', () => {
+  const oracle = JSON.parse(readFileSync(ORACLE_PATH, 'utf8')) as Record<string, Row[][]>;
   const divergences = JSON.parse(
     readFileSync(join(ROOT, 'test', 'oracle-divergences.json'), 'utf8'),
   ) as Record<string, string>;
@@ -68,8 +68,17 @@ describe.runIf(enabled)('P1-6: differential oracle (ofxparse 0.21)', () => {
     // Balance lines are kept: ofxparse returns them as ordinary rows.
     const document = parseBuffer(readFileSync(join(ROOT, file)), { keepBalanceLines: true });
     const actual = rows(document);
-    if (Object.prototype.hasOwnProperty.call(divergences, file)) {
-      expect(actual, `${file} is listed as a divergence but now matches`).not.toEqual(oracle[file]);
+    if (file === 'test/fixtures/08-truncated-mid-stmttrn.ofx') {
+      // The third row has both the amount and date before the break.
+      // It has no emitted FITID. All expected rows are read from the fixture.
+      expect(oracle[file]).toEqual([[]]);
+      expect(actual).toEqual([
+        [
+          ['NU-1', '1000.00', '2024-01-05'],
+          ['NU-2', '-42.10', '2024-01-20'],
+          ['', '-42.10', '2024-01-31'],
+        ],
+      ]);
       return;
     }
     expect(actual).toEqual(oracle[file]);

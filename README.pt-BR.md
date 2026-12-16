@@ -6,7 +6,8 @@ Exports reais do Brasil quebrados de muitas formas: o projeto foi feito para ler
 realmente emitem, nunca travar no modo padrão e informar cada correção aplicada.
 
 MIT · [English](./README.md) · [SPEC](./SPEC.md) · [Changelog](./CHANGELOG.md) ·
-[Contribuindo](./CONTRIBUTING.md) · [Auditoria da SPEC](./SPEC-AUDIT.md)
+[Contribuindo](./CONTRIBUTING.md) · [Auditoria da SPEC](./SPEC-AUDIT.md) ·
+[Auditoria independente](./docs/AUDIT-CODEX-2026-12.md)
 
 ## Recursos
 
@@ -19,7 +20,7 @@ MIT · [English](./README.md) · [SPEC](./SPEC.md) · [Changelog](./CHANGELOG.md
 - **Modelo normalizado**: sign-on, múltiplos extratos bancários e de cartão, contas, períodos,
   saldos e transações enriquecidas com centavos exatos (`bigint`) e datas ISO 8601.
 - **Especificidades brasileiras**: formatos de valor (`-1234,56`, `1.234,56`, `1,234.56`,
-  `R$ …`), datas com fuso BRT e sufixos como `[−3:BRT]`, tabela de 65 instituições COMPE/ISPB,
+  `R$ …`), datas com fuso BRT e sufixos como `[-3:BRT]`, tabela de 65 instituições COMPE/ISPB,
   18 categorias (Pix/TED/DOC/…), extração de CPF/CNPJ inclusive mascarados, parcelas e
   normalização do sinal de compras no cartão.
 - **Saída**: `toJson`, `toCsv` (RFC 4180) e CLI completa com `json`, `csv` e `ndjson`.
@@ -106,6 +107,8 @@ linha/coluna; `--quiet` os suprime.
   nunca basta, porque os bancos o reutilizam em linhas diferentes.
 - O casamento é uma união de multiconjuntos: uma linha listada N vezes em um arquivo e M vezes em
   outro é mantida max(N, M) vezes. Cada remoção gera o aviso `duplicate-transaction-dropped`.
+- A mesclagem mantém as linhas de saldo de cada arquivo. O início e o fim do período e a escolha
+  do extrato para cada saldo são comparados pelo instante quando as datas incluem fuso.
 - O `tsup` preserva o shebang executável, então `./dist/cli.js` funciona após `npm run build` em
   POSIX.
 
@@ -130,7 +133,7 @@ import {
 
 ### Pipeline de análise
 
-```ts
+```text
 detectEncoding(bytes: Uint8Array): EncodingDetection
 // { encoding: 'windows-1252', source: 'ofx-header', bom: false,
 //   declaredLabel: '1252', declaredEncoding: 'windows-1252' }
@@ -167,7 +170,7 @@ parseBlob(blob: Blob, opts?): Promise<OfxDocument>  // mesmas opções de parseB
 `parseBuffer` é a entrada usual: detecta e decodifica os bytes (inclusive repara mojibake) e depois
 executa cabeçalho, árvore e mapeamento. O resultado é um `OfxDocument`:
 
-```ts
+```text
 {
   header: { OFXHEADER: '100', /* ... */ },
   version: '1' | '2' | 'unknown',
@@ -203,11 +206,12 @@ Observações:
 - Cada código de aviso tem uma severidade, exportada como `WARNING_SEVERITY` (e
   `warningSeverity(code)`):
   - `error` — dados que chegam à saída podem estar errados ou faltando: `invalid-amount`,
-    `missing-dtposted`, `missing-header`, `statement-error`, `unsupported-message-set`,
+    `missing-dtposted`, `missing-dttrade`, `missing-investment-transaction`, `missing-header`,
+    `statement-error`, `unsupported-message-set`,
     `balance-mismatch` (só com `verifyBalance`), `nul-byte`, `unterminated-tag`,
     `unterminated-comment`, `unterminated-cdata`. Dois códigos viram `error` pela posição: um
-    problema de data (`invalid-date`, `date-clamped`, `time-offset-*`) no `DTPOSTED` de uma
-    transação, e um `unclosed-aggregate` ainda aberto no fim do arquivo (arquivo truncado).
+    problema de data (`invalid-date`, `date-clamped`, `time-offset-*`) em `DTPOSTED` ou `DTTRADE`,
+    e um `unclosed-aggregate` ainda aberto no fim do arquivo (arquivo truncado).
   - `warning` — um desvio foi reparado ou um valor ficou vazio, mas nenhum campo de transação é
     adivinhado: `invalid-date` em `DTSERVER`/`DTSTART`, `duplicate-fitid`, `amount-ambiguous`,
     `amount-precision-lost`, `missing-account-id`, `missing-trntype`, `unknown-entity`, ….
@@ -225,10 +229,13 @@ Observações:
   decimal (`1.234,56`, `1,234.56`); um separador repetido agrupa (`1.000.000`); **um separador
   único é sempre o decimal** (`10.500` → R$ 10,50; `100,000` → R$ 100,00), como o OFX define o
   `TRNAMT` e como os parsers Python `ofxparse` e `ofxtools` o leem. Mais de duas casas decimais são
-  arredondadas (metade para longe de zero) com o aviso `amount-precision-lost`.
+  arredondadas (metade para longe de zero). O descarte de dígitos diferentes de zero gera o aviso
+  `amount-precision-lost`.
   `amountGrouping: 'heuristic'` restaura a leitura anterior a 2026-12, em que três dígitos após um
   separador único são um grupo de milhar (`10.500` → R$ 10.500,00, com aviso `amount-ambiguous`).
-- Linhas de saldo: alguns bancos (Banco do Brasil desde 2026) listam "Saldo Anterior" / "Saldo do
+  Valores com mais de 256 dígitos na parte inteira são inválidos. O parser trata as casas
+  decimais excedentes sem convertê-las em bigint.
+- Linhas de saldo: extratos modelados no leiaute do Banco do Brasil listam "Saldo Anterior" / "Saldo do
   dia" dentro de `BANKTRANLIST` como transações CREDIT. Uma linha só é de saldo quando o FITID está
   ausente ou vazio **e** o NAME ou MEMO, sem acentos, sem diferença de caixa e com espaços
   colapsados, é exatamente `saldo anterior`, `saldo do dia` ou `saldo`. Essas linhas vão para
@@ -254,7 +261,7 @@ total, incomeType }`. `units` e `unitPrice` são as strings decimais exatas do a
 
 ### Auxiliares de exportação
 
-```ts
+```text
 toJson(documento | documentos, opts?: { pretty?: boolean }): string
 // centavos bigint → strings decimais exatas; 2 espaços por padrão
 
@@ -262,6 +269,7 @@ toCsv(documento | documentos, opts?: {
   delimiter?: string;   // padrão ','
   locale?: 'en' | 'pt-BR';
   bom?: boolean;
+  escapeFormulas?: boolean; // padrão true
 }): string
 // RFC 4180, CRLF, uma linha por transação
 
@@ -274,6 +282,10 @@ toOfx(documento, opts?: { version?: '102' | '220' }): string
 // extratos bancários e de cartão de volta para OFX 1.02 SGML (padrão) ou OFX 2.2 XML, UTF-8
 ```
 
+Por padrão, o CSV prefixa com apóstrofo as células de texto que podem ser interpretadas como
+fórmulas. Use `escapeFormulas: false` em integrações que precisam do texto original. Aplicativos
+de planilha podem alterar esse escape ao salvar e reabrir arquivos.
+
 O `toOfx` escreve o FITID emitido, ou o `id` da transação quando o arquivo não tinha FITID. Ele
 escreve o valor como o banco o emitiu e devolve as linhas de saldo como linhas sem FITID. Ler a
 saída com `parse` dá, portanto, os mesmos ids, valores, datas e memos. Um `TRNTYPE` ausente é
@@ -282,7 +294,7 @@ escritos.
 
 ### Auxiliares exportados separadamente
 
-```ts
+```text
 detectMemoCategory(memo): PixCategory | undefined          // pix, ted, doc, boleto, tarifa, iof,
                                                             // juros, salario, rendimento, investimento, estorno, saque, card-purchase, transfer,
                                                             // tributo, cheque, deposito, convenio
@@ -342,15 +354,16 @@ de CPF/CNPJ gerados e validados por `generate.mjs`) modelados após peculiaridad
 observadas em exportações brasileiras. Cada um tem `.expected.json` completo e asserções explícitas
 de vetores válidos/inválidos em `test/fixtures.test.ts`; veja `test/fixtures/README.md`.
 
-`test/fixtures/real/` tem 8 arquivos que copiam a **estrutura** de exportações reais do Banco do
+`test/fixtures/real/` tem 8 arquivos modelados na **estrutura** de exportações do Banco do
 Brasil, Bradesco, Itaú, Caixa, Inter, Nubank (conta e cartão) e Santander: cabeçalho, codificação,
 quebras de linha, estilo das tags, formato do `BANKID`, datas, valores, modelos de memo, FITIDs
 vazios ou repetidos e linhas de saldo. Todos os nomes, documentos, contas e valores são fictícios, e
 os documentos esperados foram escritos à mão (`test/fixtures/real/PROVENANCE.md`).
 
 Um oráculo diferencial compara o ofx-br com o
-[`ofxparse`](https://pypi.org/project/ofxparse/) 0.21 (Python) sobre esses arquivos sintéticos. O
-job `oracle` da CI o executa; localmente:
+[`ofxparse`](https://pypi.org/project/ofxparse/) 0.21 (Python) sobre esses arquivos sintéticos. A
+suíte padrão lê o resultado revisado e disponível offline. O job `oracle` da CI o regenera.
+Em um shell POSIX:
 
 ```sh
 pip install ofxparse==0.21
@@ -358,10 +371,10 @@ python scripts/oracle_ofxparse.py test/fixtures test/fixtures/real > oracle.json
 OFX_ORACLE=1 npx vitest run test/oracle.test.ts
 ```
 
-Diferenças conhecidas ficam, com o motivo, em `test/oracle-divergences.json`. Os testes
-da CLI executam o `dist/cli.js` compilado como processo real. Testes propriedade (fast-check) cobrem
-parsing de valores e a garantia de "nunca lança no modo tolerante"; testes de desempenho analisam
-100 mil transações em menos de 2 segundos.
+Diferenças conhecidas ficam em `test/oracle-divergences.json`. Os testes da CLI executam o
+`dist/cli.js` compilado. Os testes de propriedades (fast-check) usam uma semente fixa e cobrem
+valores e o modo tolerante. A suíte sempre verifica o resultado para 100 mil transações.
+Defina `OFX_PERF=1` para medir o limite de 2 segundos em uma execução sem cobertura.
 
 ```sh
 npm run lint          # ESLint (typescript-eslint strict), avisos como erro

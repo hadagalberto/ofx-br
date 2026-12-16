@@ -22,9 +22,8 @@
  *   content is a leaf and is implicitly closed when the next tag opens (the
  *   OFX 1.x DTD makes leaf end tags optional, so this is silent in the default
  *   `sgml` flavor); an element with child elements stays open for more
- *   children. A whitespace-only element is treated as an aggregate because
- *   real exports emit empty aggregates (`<BANKTRANLIST>`) but omit empty
- *   leaves entirely.
+ *   children. Known OFX leaves in SGML close even when empty so the next
+ *   field keeps its position in the tree.
  * - The OFX DTD never nests an element inside a same-name element, so when a
  *   tag opens while a same-name element is still on the stack, the open one is
  *   treated as an unfinished sibling (repeated unclosed `<STMTTRN>`,
@@ -38,7 +37,8 @@
  *   are skipped.
  */
 import { OfxParseError } from '../errors.js';
-import { offsetToLineColumn } from '../text.js';
+import { advanceLineColumn, offsetToLineColumn } from '../text.js';
+import type { LineCursor } from '../text.js';
 import { tryDecodeEntity } from './entities.js';
 import type { ParseWarning } from '../types.js';
 import { stagePolicy, WARNING_SEVERITY } from '../warnings.js';
@@ -56,6 +56,7 @@ export type SgmlWarningCode =
   | 'stray-text'
   | 'trailing-garbage'
   | 'unknown-entity'
+  | 'invalid-entity'
   | 'nul-byte'
   | 'unterminated-tag'
   | 'unterminated-comment'
@@ -123,6 +124,70 @@ const DOCUMENT_ROOT_NAME = '#document';
  */
 const EXCLUSIVE_SIBLING_AGGREGATES: ReadonlySet<string> = new Set(['LEDGERBAL', 'AVAILBAL']);
 
+/** Mapped OFX leaves can omit both their value and end tag in broken SGML. */
+const OFX_LEAVES = new Set([
+  'ACCTID',
+  'ACCTTYPE',
+  'AVAILCASH',
+  'BALAMT',
+  'BANKID',
+  'BRANCHID',
+  'BROKERID',
+  'CHECKNUM',
+  'CODE',
+  'CURDEF',
+  'DTASOF',
+  'DTEND',
+  'DTPOSTED',
+  'DTSERVER',
+  'DTSTART',
+  'DTTRADE',
+  'DTUSER',
+  'FID',
+  'FITID',
+  'INCOMETYPE',
+  'LANGUAGE',
+  'MEMO',
+  'NAME',
+  'ORG',
+  'REFNUM',
+  'SEVERITY',
+  'TOTAL',
+  'TRNAMT',
+  'TRNTYPE',
+  'TRNUID',
+  'UNIQUEID',
+  'UNIQUEIDTYPE',
+  'UNITPRICE',
+  'UNITS',
+]);
+
+const OFX_AGGREGATES = new Set([
+  'OFX',
+  'SIGNONMSGSRSV1',
+  'SONRS',
+  'STATUS',
+  'FI',
+  'BANKMSGSRSV1',
+  'CREDITCARDMSGSRSV1',
+  'INVSTMTMSGSRSV1',
+  'STMTTRNRS',
+  'CCSTMTTRNRS',
+  'INVSTMTTRNRS',
+  'STMTRS',
+  'CCSTMTRS',
+  'INVSTMTRS',
+  'BANKACCTFROM',
+  'CCACCTFROM',
+  'INVACCTFROM',
+  'BANKTRANLIST',
+  'INVTRANLIST',
+  'STMTTRN',
+  'INVBANKTRAN',
+  'INVBAL',
+  'LEDGERBAL',
+  'AVAILBAL',
+]);
 interface BuilderOptions {
   readonly startOffset: number;
   readonly flavor: SgmlFlavor;
@@ -143,13 +208,6 @@ interface PendingWarning {
   readonly offset: number;
   readonly code: SgmlWarningCode;
   readonly message: string;
-}
-
-/** Monotonic cursor for cheap ascending offset → line/column resolution. */
-interface LineCursor {
-  scanned: number;
-  line: number;
-  lineStart: number;
 }
 
 interface OpenAttribute {
@@ -221,6 +279,7 @@ function snippet(text: string): string {
 
 class SgmlBuilder {
   private readonly stack: Frame[] = [];
+  private readonly openIndices = new Map<string, number>();
   private readonly openedNames = new Set<string>();
   private readonly nameCache = new Map<string, string>();
   private readonly pending: PendingWarning[] = [];
@@ -228,6 +287,7 @@ class SgmlBuilder {
   private suppressed = 0;
   private nulCount = 0;
   private nulFirstOffset = -1;
+  private noMorePiTerminators = false;
 
   constructor(
     private readonly text: string,
@@ -261,11 +321,11 @@ class SgmlBuilder {
     const warnings: ParseWarning[] = [];
     const cursor: LineCursor = { scanned: 0, line: 1, lineStart: 0 };
     for (const entry of this.pending) {
-      const { line, column } = this.advanceLineColumn(entry.offset, cursor);
+      const { line, column } = advanceLineColumn(text, entry.offset, cursor);
       warnings.push({ code: entry.code, message: entry.message, line, column });
     }
     if (this.suppressed > 0) {
-      const { line, column } = this.advanceLineColumn(text.length, cursor);
+      const { line, column } = advanceLineColumn(text, text.length, cursor);
       warnings.push({
         code: 'warnings-truncated',
         message: `${this.suppressed} further problem(s) were found and repaired, but not reported (warning limit of ${MAX_WARNINGS} reached)`,
@@ -305,26 +365,6 @@ class SgmlBuilder {
     return new OfxParseError(message, { code, line, column });
   }
 
-  /**
-   * Resolves an offset to a 1-based line/column, advancing `cursor`
-   * monotonically. Only valid for non-decreasing offsets (guaranteed after
-   * the final sort); a defensive full scan covers anything else.
-   */
-  private advanceLineColumn(offset: number, cursor: LineCursor): { line: number; column: number } {
-    if (offset < cursor.scanned) {
-      return offsetToLineColumn(this.text, offset);
-    }
-    const text = this.text;
-    for (let i = cursor.scanned; i < offset; i++) {
-      if (text.charCodeAt(i) === 0x0a) {
-        cursor.line++;
-        cursor.lineStart = i + 1;
-      }
-    }
-    cursor.scanned = offset;
-    return { line: cursor.line, column: offset - cursor.lineStart + 1 };
-  }
-
   /** Counts one stripped NUL byte, or throws on it in strict mode. */
   private noteNul(offset: number): void {
     if (this.options.strict('nul-byte', WARNING_SEVERITY['nul-byte'])) {
@@ -350,7 +390,7 @@ class SgmlBuilder {
    */
   private finalizeImplicit(frame: Frame, atEndOfInput = false): void {
     this.closeElement(frame);
-    if (frame.element.children.length > 0) {
+    if (frame.element.children.length > 0 || (atEndOfInput && OFX_AGGREGATES.has(frame.name))) {
       // Still open at the end of the input means the file was cut off and
       // content may be missing: an `error`. Closed by a parent or sibling
       // tag, nothing was lost: the code's default severity.
@@ -362,7 +402,7 @@ class SgmlBuilder {
       );
       return;
     }
-    if (frame.hasTextContent && this.options.flavor === 'xml') {
+    if (this.options.flavor === 'xml') {
       this.report(
         'unclosed-leaf',
         `Element <${frame.name}> has no closing tag (XML requires end tags); it was closed implicitly`,
@@ -370,7 +410,6 @@ class SgmlBuilder {
       );
     }
     // SGML flavor: an unclosed leaf is legal per the OFX 1.x DTD — silent.
-    // Whitespace-only empty elements stay silent in both flavors.
   }
 
   // ------------------------------------------------------------------ Scans
@@ -504,7 +543,14 @@ class SgmlBuilder {
       if (code === 0x26 /* & */) {
         const scan = tryDecodeEntity(chunk, i);
         if (scan !== undefined) {
-          if (scan.kind === 'known') {
+          if (scan.kind !== 'unknown') {
+            if (scan.kind === 'invalid-numeric') {
+              this.report(
+                'invalid-entity',
+                'Invalid numeric character reference replaced with U+FFFD',
+                chunkOffset + i,
+              );
+            }
             value += scan.value;
             if (hasNonWs(scan.value)) {
               markContent(i);
@@ -595,9 +641,12 @@ class SgmlBuilder {
 
     // A leaf that already carries text is closed by the next opening tag.
     const top = this.stack[this.stack.length - 1];
-    if (top?.hasTextContent) {
+    if (
+      top !== undefined &&
+      (top.hasTextContent || (this.options.flavor === 'sgml' && OFX_LEAVES.has(top.name)))
+    ) {
       this.finalizeImplicit(top);
-      this.stack.pop();
+      this.truncateStack(this.stack.length - 1);
     }
     // The OFX DTD never nests an element inside a same-name element: when the
     // same name is still open, the open one is an unfinished sibling (the
@@ -610,7 +659,7 @@ class SgmlBuilder {
           this.finalizeImplicit(frame);
         }
       }
-      this.stack.length = siblingIndex;
+      this.truncateStack(siblingIndex);
     }
     // An aggregate from the exclusive-sibling set cannot be an ancestor of a
     // peer aggregate. Recover by closing the peer implicitly instead of
@@ -625,7 +674,7 @@ class SgmlBuilder {
             this.finalizeImplicit(frame);
           }
         }
-        this.stack.length = clash;
+        this.truncateStack(clash);
         this.report(
           'implicit-sibling-close',
           `Element <${open.name}> cannot contain <${name}>; it was closed implicitly`,
@@ -633,11 +682,21 @@ class SgmlBuilder {
         );
       }
     }
+    if (name === 'LEDGERBAL' || name === 'AVAILBAL' || name === 'INVBAL') {
+      const list = this.findInStack(name === 'INVBAL' ? 'INVTRANLIST' : 'BANKTRANLIST');
+      if (list >= 0) {
+        for (const frame of this.stack.slice(list)) {
+          this.finalizeImplicit(frame);
+        }
+        this.truncateStack(list);
+      }
+    }
     const parent = this.stack[this.stack.length - 1]?.element ?? this.root;
     const element: SgmlElement = { name, offset: openOffset, children: [], attributes };
     parent.children.push(element);
     this.openedNames.add(name);
     if (!selfClosed) {
+      this.openIndices.set(name, this.stack.length);
       this.stack.push({ name, element, textBuffer: '', hasTextContent: false });
     }
     return pos;
@@ -738,7 +797,7 @@ class SgmlBuilder {
     if (matched !== undefined) {
       this.closeElement(matched);
     }
-    this.stack.length = matchIndex;
+    this.truncateStack(matchIndex);
     return pos;
   }
 
@@ -749,12 +808,32 @@ class SgmlBuilder {
     if (this.text.startsWith('<![CDATA[', start)) {
       return this.scanCdata(start);
     }
-    const pos = this.skipUntilGt(start + 2);
-    if (pos >= this.text.length) {
-      this.report('unterminated-tag', 'Document ended inside a declaration', start);
-      return this.text.length;
+    // An XML DOCTYPE's internal subset, including quoted literals and
+    // comments, is opaque. Its declarations never become body elements.
+    let quote: string | undefined;
+    let inSubset = false;
+    for (let pos = start + 2; pos < this.text.length; pos++) {
+      const char = this.text[pos];
+      if (char === '\0') {
+        this.noteNul(pos);
+      } else if (quote !== undefined) {
+        if (char === quote) {
+          quote = undefined;
+        }
+      } else if (inSubset && this.text.startsWith('<!--', pos)) {
+        pos = this.scanComment(pos) - 1;
+      } else if (char === '"' || char === "'") {
+        quote = char;
+      } else if (char === '[') {
+        inSubset = true;
+      } else if (char === ']') {
+        inSubset = false;
+      } else if (char === '>' && !inSubset) {
+        return pos + 1;
+      }
     }
-    return pos + 1;
+    this.report('unterminated-tag', 'Document ended inside a declaration', start);
+    return this.text.length;
   }
 
   private scanComment(start: number): number {
@@ -818,14 +897,26 @@ class SgmlBuilder {
   private scanProcessingInstruction(start: number): number {
     const text = this.text;
     const length = text.length;
+    let xmlEnd = -1;
+    if (this.options.flavor === 'xml' && !this.noMorePiTerminators) {
+      xmlEnd = text.indexOf('?>', start + 2);
+      this.noMorePiTerminators = xmlEnd < 0;
+    }
     let pos = start + 2;
     while (pos < length) {
       const code = text.charCodeAt(pos);
       if (code === 0x3f /* ? */ && text.charCodeAt(pos + 1) === 0x3e /* > */) {
         return pos + 2;
       }
-      if (code === 0x3e /* > */) {
-        return pos + 1; // lenient: a PI may be closed by '>'
+      if (code === 0x3e /* > */ && xmlEnd < 0) {
+        if (this.options.flavor === 'xml') {
+          this.report(
+            'unterminated-tag',
+            'XML processing instruction has no terminating "?>"',
+            start,
+          );
+        }
+        return pos + 1; // SGML permits a bare '>', and XML can recover here.
       }
       if (code === 0) {
         this.noteNul(pos);
@@ -873,23 +964,26 @@ class SgmlBuilder {
   }
 
   private findInStack(name: string): number {
-    for (let i = this.stack.length - 1; i >= 0; i--) {
-      if (this.stack[i]?.name === name) {
-        return i;
+    return this.openIndices.get(name) ?? -1;
+  }
+
+  private truncateStack(length: number): void {
+    for (let i = length; i < this.stack.length; i++) {
+      const frame = this.stack[i];
+      if (frame !== undefined) {
+        this.openIndices.delete(frame.name);
       }
     }
-    return -1;
+    this.stack.length = length;
   }
 
   /** Innermost open aggregate that belongs to the exclusive-sibling set. */
   private findExclusiveSibling(): number {
-    for (let i = this.stack.length - 1; i >= 0; i--) {
-      const name = this.stack[i]?.name;
-      if (name !== undefined && EXCLUSIVE_SIBLING_AGGREGATES.has(name)) {
-        return i;
-      }
+    let index = -1;
+    for (const name of EXCLUSIVE_SIBLING_AGGREGATES) {
+      index = Math.max(index, this.findInStack(name));
     }
-    return -1;
+    return index;
   }
 
   /** Reuses one string instance per distinct name (files repeat names heavily). */

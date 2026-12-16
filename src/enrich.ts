@@ -740,7 +740,7 @@ function counterpartyOf(
 
 /** Detects the Brazilian operation category of a memo (case/accent-insensitive). */
 export function detectMemoCategory(memo: string): PixCategory | undefined {
-  return categoryOfFolded(foldPtBr(memo));
+  return categoryOfFolded(foldPtBr(memo.normalize()));
 }
 
 /** Detects a `PARC 02/10`-style installment plan in a memo, when present. */
@@ -760,9 +760,10 @@ export function extractCounterparty(
   memo: string,
   options: ExtractCounterpartyOptions = {},
 ): Counterparty | undefined {
-  const folded = foldPtBr(memo);
+  const normalized = memo.normalize();
+  const folded = foldPtBr(normalized);
   return counterpartyOf(
-    memo,
+    normalized,
     folded,
     categoryOfFolded(folded),
     options.name,
@@ -775,14 +776,15 @@ export function enrichMemo(
   description: string,
   options: ExtractCounterpartyOptions = {},
 ): MemoEnrichment {
-  const folded = foldPtBr(description);
+  const normalized = description.normalize();
+  const folded = foldPtBr(normalized);
   const kind = options.kind ?? 'bank';
   const enrichment: MemoEnrichment = {};
   const category = categoryOfFolded(folded);
   if (category !== undefined) {
     enrichment.category = category;
   }
-  const counterparty = counterpartyOf(description, folded, category, options.name, kind);
+  const counterparty = counterpartyOf(normalized, folded, category, options.name, kind);
   if (counterparty !== undefined) {
     enrichment.counterparty = counterparty;
   }
